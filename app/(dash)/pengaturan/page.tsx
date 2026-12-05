@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Info, Package, Percent } from 'lucide-react'
+import { Info, Package, Percent, Store } from 'lucide-react'
 import { PillTabs } from '@/components/form'
 import { HppTab } from '@/components/settings/hpp-tab'
 import { TaxTab } from '@/components/settings/tax-tab'
+import { ShopeeTab } from '@/components/settings/shopee-tab'
 import { useToast } from '@/components/toast'
 import { useDashboard } from '@/lib/data'
 
@@ -14,12 +15,33 @@ import { useDashboard } from '@/lib/data'
  * User view-only (atau bila cek gagal) langsung diarahkan ke Ringkasan.
  * Database tetap menolak semua tulis dari non-editor — ini lapisan tampilan.
  */
+type Tab = 'hpp' | 'pajak' | 'shopee'
+
 export default function PengaturanPage() {
   const { isEditor, editorError } = useDashboard()
   const router = useRouter()
   const toast = useToast()
-  const [tab, setTab] = useState<'hpp' | 'pajak'>('hpp')
+  // tab awal dari ?tab= (dipakai saat kembali dari otorisasi Shopee). Aman untuk hydration: sebelum
+  // status editor diketahui yang dirender hanya skeleton, tidak bergantung pada tab.
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window === 'undefined') return 'hpp'
+    const t = new URLSearchParams(window.location.search).get('tab')
+    return t === 'pajak' || t === 'shopee' ? t : 'hpp'
+  })
   const redirected = useRef(false)
+  const shopeeNotice = useRef(false)
+
+  // ?tab=shopee&shopee=ok|error&msg=... — hasil kembali dari otorisasi Shopee (/api/shopee/callback)
+  useEffect(() => {
+    if (isEditor !== true || shopeeNotice.current) return
+    shopeeNotice.current = true
+    const q = new URLSearchParams(window.location.search)
+    const result = q.get('shopee')
+    if (result) {
+      toast.show(q.get('msg') || (result === 'ok' ? 'Toko Shopee terhubung' : 'Gagal menghubungkan toko Shopee'), result === 'ok' ? 'ok' : 'bad')
+    }
+    if (q.size > 0) window.history.replaceState(null, '', '/pengaturan')
+  }, [isEditor, toast])
 
   useEffect(() => {
     if (isEditor !== false || redirected.current) return
@@ -48,9 +70,11 @@ export default function PengaturanPage() {
         items={[
           ['hpp', <><Package className="h-4 w-4" /> HPP</>],
           ['pajak', <><Percent className="h-4 w-4" /> Pajak Spend</>],
+          ['shopee', <><Store className="h-4 w-4" /> Shopee</>],
         ]}
       />
 
+      {tab !== 'shopee' && (
       <p className="flex items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
         <span>
@@ -58,8 +82,9 @@ export default function PengaturanPage() {
           sebelumnya. Profit hari ini dihitung ulang otomatis pada sinkron VPS berikutnya (≤15 menit).
         </span>
       </p>
+      )}
 
-      {tab === 'hpp' ? <HppTab /> : <TaxTab />}
+      {tab === 'hpp' ? <HppTab /> : tab === 'pajak' ? <TaxTab /> : <ShopeeTab />}
     </div>
   )
 }

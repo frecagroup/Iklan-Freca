@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "icons": "python3 scripts/make_icons.py",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "sync-ops": "mkdir -p ops/hermes-skill/iklan-freca/sql && cp supabase/migrations/*.sql ops/hermes-skill/iklan-freca/sql/"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
