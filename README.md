@@ -65,7 +65,7 @@ Spend sudah termasuk pajak 2%. **Profit = estimasi** (fee settlement riil, cance
 - **Hubungkan toko** → `GET /api/shopee/connect/[app]` (cek sesi + `ads.is_settings_editor()`, cookie state httpOnly 15 menit) → halaman otorisasi Shopee → `GET /api/shopee/callback/[app]?code&shop_id` → tukar code jadi token (server) → `ads.shopee_save_token` → kembali ke Pengaturan → Shopee.
 - Token disimpan di `ads.shopee_tokens` (RLS tanpa policy, hak tabel dicabut dari anon/authenticated → **web tidak bisa membaca token**). Web hanya melihat `ads.shopee_connections()` (tanpa token) dan memutus lewat `ads.shopee_disconnect`.
 - Partner ID/Key hanya env server (`SHOPEE_*`, tanpa `NEXT_PUBLIC_`). `SHOPEE_ENV=sandbox|live`.
-- Access token Shopee habis 4 jam, refresh token 30 hari: di-refresh **Hermes** (Mac Mini) tiap jam lewat skill `ops/hermes-skill/iklan-freca` (`shopee-refresh`). Migration di `supabase/migrations/`, salinan untuk Hermes via `npm run sync-ops`.
+- Access token Shopee habis 4 jam, refresh token 30 hari: di-refresh **Hermes** (server-freca) tiap jam lewat skill `ops/hermes-skill/iklan-freca` (`shopee-refresh`), langsung ke Postgres lokal stack `finance` (`host.orb.internal:5441`) — bukan Supabase cloud (beku). Migration di `supabase/migrations/`, salinan untuk Hermes via `npm run sync-ops`.
 - Redirect URL Domain di console Shopee = `https://ads.frecagroup.id` (atau set `SHOPEE_REDIRECT_BASE`).
 
 ## Deploy
