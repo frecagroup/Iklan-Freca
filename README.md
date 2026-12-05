@@ -16,6 +16,8 @@ Data di Supabase diisi otomatis oleh VPS setiap 5 menit. Web hanya membaca, kecu
 | **Komparasi** (`/komparasi`, tab HP "Banding") | **Toko vs Toko** (satu periode, dua toko) atau **Periode vs Periode** (satu toko, dua periode), level **Per produk** / **Per toko**. Kartu ringkasan A vs B + perubahan (hijau membaik, merah memburuk; Spend & CPR naik = memburuk), tabel A \| B \| Δ \| % per metrik (desktop) / kartu accordion (HP), baris Summary. Toko vs Toko per produk juga menampilkan tabel produk tiap toko berdampingan. Pilihan tersimpan di URL (`?mode=periode&brand=Ghazal&a=2026-11-12_2026-11-13&b=2026-11-15_2026-11-16&level=product`) sehingga bisa dibagikan. Data dari RPC `ads.compare` & `ads.period_summary`. |
 | **Pengaturan** (`/pengaturan`, tab HP "Setting") | Tab **HPP**: HPP berlaku hari ini per SKU (filter brand, cari, sembunyikan nonaktif), Ubah / Tambah SKU dengan tanggal berlaku (tidak boleh mundur), riwayat versi per SKU (hapus versi terjadwal), **Export** `.xlsx` (satu sheet per section, format Master HPP Freca) / `.csv`, **Import** `.xlsx`/`.csv` dengan pratinjau HPP lama vs baru. Tab **Pajak Spend**: persen TikTok & Shopee PPN + riwayat. **Hanya untuk editor** (`ads.is_settings_editor()`): menu tidak tampil untuk user lain dan membuka `/pengaturan` langsung diarahkan ke Ringkasan. |
 
+| **Pengaturan → Shopee** | Hubungkan toko Shopee ke 2 app Shopee Open Platform: **Order & Produk** (Freca Shopee App, Seller In House System) dan **Iklan Shopee** (Freca Shopee Ads, Ads Service). Daftar toko terhubung, status token, masa berlaku, tombol Putuskan. Hanya editor. |
+
 - Badge merah untuk produk dengan **NPM < 10%** atau **profit negatif**.
 - "Update terakhir: HH:MM WIB" dari tabel `sync_status`; titik hijau berubah merah bila status bukan `ok` atau data lebih dari 15 menit (3× jadwal sync 5 menit) tidak diperbarui.
 - Auto-refresh tiap 5 menit + tombol Refresh (juga refresh saat aplikasi dibuka lagi dari background).
@@ -58,6 +60,14 @@ Spend sudah termasuk pajak 2%. **Profit = estimasi** (fee settlement riil, cance
 - On/off creative & target CPR hanya untuk email yang lolos `ads.is_creative_editor()`; ini terpisah dari editor HPP.
 - **Menu Pengaturan hanya untuk email di `ads.settings_editors`; user lain hanya bisa melihat.** Status editor diambil dari RPC `ads.is_settings_editor()` sekali per sesi (diulang saat refresh atau user berganti). User view-only tidak melihat menu Pengaturan, dan membuka `/pengaturan` langsung diarahkan ke Ringkasan; bila cek gagal, user diperlakukan sebagai bukan editor. Ringkasan, Detail Brand, Tren, dan Komparasi tetap bisa dibuka semua user yang login. Penolakan sebenarnya tetap di database: semua RPC tulis (`ads.set_hpp`, `ads.import_hpp`, `ads.set_tax`, `ads.delete_future_version`) menolak non-editor.
 
+### Shopee Open Platform (koneksi toko)
+
+- **Hubungkan toko** → `GET /api/shopee/connect/[app]` (cek sesi + `ads.is_settings_editor()`, cookie state httpOnly 15 menit) → halaman otorisasi Shopee → `GET /api/shopee/callback/[app]?code&shop_id` → tukar code jadi token (server) → `ads.shopee_save_token` → kembali ke Pengaturan → Shopee.
+- Token disimpan di `ads.shopee_tokens` (RLS tanpa policy, hak tabel dicabut dari anon/authenticated → **web tidak bisa membaca token**). Web hanya melihat `ads.shopee_connections()` (tanpa token) dan memutus lewat `ads.shopee_disconnect`.
+- Partner ID/Key hanya env server (`SHOPEE_*`, tanpa `NEXT_PUBLIC_`). `SHOPEE_ENV=sandbox|live`.
+- Access token Shopee habis 4 jam, refresh token 30 hari: di-refresh **Hermes** (Mac Mini) tiap jam lewat skill `ops/hermes-skill/iklan-freca` (`shopee-refresh`). Migration di `supabase/migrations/`, salinan untuk Hermes via `npm run sync-ops`.
+- Redirect URL Domain di console Shopee = `https://ads.frecagroup.id` (atau set `SHOPEE_REDIRECT_BASE`).
+
 ## Deploy
 
 ### 1. Siapkan database
@@ -87,6 +97,9 @@ Supabase → **Authentication**:
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → `anon` `public` key |
    | `TIKTOK_ACCESS_TOKEN` | Access token TikTok Business API — **server only** (jangan diberi `NEXT_PUBLIC_`). Dipakai on/off creative GMV Max. |
+   | `SHOPEE_ENV` | `sandbox` (Test Partner ID/Key) atau `live` (setelah Go-Live) — server only |
+   | `SHOPEE_SHOP_PARTNER_ID` / `SHOPEE_SHOP_PARTNER_KEY` | app **Freca Shopee App** — server only |
+   | `SHOPEE_ADS_PARTNER_ID` / `SHOPEE_ADS_PARTNER_KEY` | app **Freca Shopee Ads** — server only |
 
 4. **Deploy**. Setelah env diubah, lakukan **Redeploy** (env `NEXT_PUBLIC_*` dibaca saat build).
 
