@@ -17,6 +17,8 @@ Perintah:
   verifikasi        cek tabel, RLS, fungsi & hak akses Shopee
   shopee-status     daftar toko Shopee yang terhubung (tanpa token)
   shopee-refresh    perbarui access token yang habis dalam 90 menit (--semua: semua token)
+  shopee-sync       tarik order + iklan Shopee semua toko ke public.shopee_daily (default 3 hari; --hari N, maks 90)
+  shopee-probe      tampilkan BENTUK respons API Shopee (tanpa nilai/token) untuk debug
   pasang-jadwal     pasang crontab: shopee-refresh tiap jam (menit 17)
   hapus-jadwal      hapus crontab shopee-refresh
 """
@@ -34,6 +36,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -94,9 +97,11 @@ def muat_kredensial():
 
 # ---------------------------------------------------------------- database (driver apa pun yang ada)
 
-def _pakai_dollar_ke_persen(query):
-    """$1,$2,... → %s (urutan parameter sama) untuk psycopg"""
-    return re.sub(r"\$\d+", "%s", query.replace("%", "%%"))
+def _pakai_dollar_ke_persen(query, params=()):
+    """$1,$2,... → %s untuk psycopg; parameter diurutkan ulang sesuai urutan kemunculan $n"""
+    urutan = [int(m) - 1 for m in re.findall(r"\$(\d+)", query)]
+    q = re.sub(r"\$\d+", "%s", query.replace("%", "%%"))
+    return q, tuple(params[i] for i in urutan)
 
 
 class DB:
@@ -187,7 +192,7 @@ class DB:
                 return [dict(r) for r in self._loop.run_until_complete(conn.fetch(query, *params))]
             if self.driver in ("psycopg2", "psycopg"):
                 cur = self.conn().cursor()
-                cur.execute(_pakai_dollar_ke_persen(query), params)
+                cur.execute(*_pakai_dollar_ke_persen(query, params))
                 if cur.description is None:
                     return []
                 cols = [d[0] for d in cur.description]
@@ -231,6 +236,37 @@ class DB:
                     raise Gagal(f"SQL gagal (dibatalkan, tidak ada perubahan): {e}")
         except Gagal:
             raise
+        except Exception as e:  # noqa: BLE001
+            raise Gagal(f"SQL gagal (dibatalkan, tidak ada perubahan): {str(e).strip()}")
+
+    def transaksi(self, perintah):
+        """daftar (sql, params) dalam SATU transaksi (gagal → rollback semua)"""
+        try:
+            if self.driver == "asyncpg":
+                async def jalan(conn):
+                    async with conn.transaction():
+                        for q, p in perintah:
+                            await conn.execute(q, *p)
+                self._loop.run_until_complete(jalan(self.conn()))
+            elif self.driver in ("psycopg2", "psycopg"):
+                conn = self.conn()
+                conn.autocommit = False
+                try:
+                    with conn.cursor() as cur:
+                        for q, p in perintah:
+                            cur.execute(*_pakai_dollar_ke_persen(q, p))
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+                finally:
+                    conn.autocommit = True
+            else:
+                body = ";\n".join(
+                    re.sub(r"\$(\d+)", lambda m, p=p: self._literal(p[int(m.group(1)) - 1]), q) for q, p in perintah)
+                self._psql(["-1", "-f", "-"], stdin=body + ";\n")
+        except Gagal as e:
+            raise Gagal(f"SQL gagal (dibatalkan, tidak ada perubahan): {e}")
         except Exception as e:  # noqa: BLE001
             raise Gagal(f"SQL gagal (dibatalkan, tidak ada perubahan): {str(e).strip()}")
 
@@ -293,7 +329,14 @@ def cmd_verifikasi(db):
           case when to_regclass('ads.shopee_tokens') is null then true
                else not has_table_privilege('authenticated', 'ads.shopee_tokens', 'select') end as web_tidak_baca,
           case when to_regprocedure('ads.shopee_connections()') is null then false
-               else has_function_privilege('authenticated', 'ads.shopee_connections()', 'execute') end as web_rpc
+               else has_function_privilege('authenticated', 'ads.shopee_connections()', 'execute') end as web_rpc,
+          to_regclass('public.shopee_daily') is not null                                     as daily,
+          case when to_regclass('public.shopee_daily') is null then false
+               else has_table_privilege('authenticated', 'public.shopee_daily', 'select')
+                    and not has_table_privilege('authenticated', 'public.shopee_daily', 'insert') end as daily_baca_saja,
+          to_regclass('ads.shopee_shops') is not null                                        as shops,
+          case when to_regclass('ads.shopee_shops') is null then false
+               else not has_table_privilege('authenticated', 'ads.shopee_shops', 'select') end as shops_tertutup
     """)[0]
     cek = [
         ("tabel ads.shopee_tokens ada", r["tabel"]),
@@ -304,6 +347,9 @@ def cmd_verifikasi(db):
         ("fungsi ads.shopee_disconnect", r["fn_disconnect"]),
         ("authenticated TIDAK bisa SELECT token", r["web_tidak_baca"]),
         ("authenticated bisa panggil RPC koneksi", r["web_rpc"]),
+        ("tabel public.shopee_daily ada", r["daily"]),
+        ("web hanya bisa BACA shopee_daily", r["daily_baca_saja"]),
+        ("tabel ads.shopee_shops ada (tertutup untuk web)", r["shops"] and r["shops_tertutup"]),
     ]
     gagal = 0
     for label, ok in cek:
@@ -393,7 +439,7 @@ def cmd_shopee_status(db):
     print(f"Total {len(rows)} koneksi.")
 
 
-def cmd_shopee_refresh(db, semua=False):
+def cmd_shopee_refresh(db, semua=False, diam=False):
     env = shopee_env()
     rows = db.rows(f"""
         select app, shop_id, shop_name, refresh_token
@@ -404,8 +450,9 @@ def cmd_shopee_refresh(db, semua=False):
     """, env, bool(semua))
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     if not rows:
-        print(f"[{stamp}] Tidak ada token {env} yang perlu diperbarui.")
-        print("HASIL: SEMUA OK")
+        if not diam:
+            print(f"[{stamp}] Tidak ada token {env} yang perlu diperbarui.")
+            print("HASIL: SEMUA OK")
         return
     gagal = 0
     for r in rows:
@@ -432,7 +479,387 @@ def cmd_shopee_refresh(db, semua=False):
             print(f"[{stamp}] GAGAL {APP_LABEL[r['app']]} · {nama}: {pesan}")
     if gagal:
         raise Gagal(f"{gagal} dari {len(rows)} token gagal diperbarui")
+    if not diam:
+        print("HASIL: SEMUA OK")
+
+
+# ---------------------------------------------------------------- Shopee: tarik data (order + iklan) → public.shopee_daily
+
+WIB = dt.timezone(dt.timedelta(hours=7))
+ORDER_DIKECUALIKAN = {"CANCELLED", "IN_CANCEL", "UNPAID"}
+PRODUK_IKLAN_LAIN = "(Iklan Shopee lainnya)"
+
+
+def tebak_brand(nama_toko):
+    n = (nama_toko or "").lower()
+    if "ghazal" in n:
+        return "Ghazal"
+    if "sultan" in n or "sulkas" in n or "kasturi" in n:
+        return "Sultan Kasturi"
+    if "momea" in n:
+        return "Momea"
+    if "freca" in n:
+        return "Freca"
+    return (nama_toko or "").strip() or "Shopee"
+
+
+def _norm(s):
+    return re.sub(r"\s+", " ", (s or "").strip().lower())
+
+
+def _num(v):
+    try:
+        x = float(v)
+        return x if x == x else 0.0  # NaN → 0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _tgl_shopee(v):
+    """'dd-mm-yyyy' / 'yyyy-mm-dd' / unix → date"""
+    if isinstance(v, (int, float)):
+        return dt.datetime.fromtimestamp(int(v), WIB).date()
+    s = str(v or "").strip()
+    for f in ("%d-%m-%Y", "%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return dt.datetime.strptime(s, f).date()
+        except ValueError:
+            continue
+    return None
+
+
+def shopee_api(app, path, shop_id, access_token, params, method="GET", body=None):
+    """panggil API shop-level Shopee v2; kembalikan isi 'response'"""
+    creds = shopee_creds(app)
+    if not creds:
+        raise Gagal(f"Partner ID/Key app {app} belum diisi")
+    pid, key = creds
+    ts = int(time.time())
+    sign = hmac.new(key.encode(), f"{pid}{path}{ts}{access_token}{shop_id}".encode(), hashlib.sha256).hexdigest()
+    q = {"partner_id": pid, "timestamp": ts, "access_token": access_token, "shop_id": shop_id, "sign": sign}
+    q.update({k: v for k, v in params.items() if v is not None})
+    url = f"{shopee_host()}{path}?{urllib.parse.urlencode(q)}"
+    for coba in range(3):
+        code, js = _http_json(method, url, body)
+        if isinstance(js, dict) and js.get("error") in ("error_server", "error_busy", "error_too_many_request") and coba < 2:
+            time.sleep(2 + coba * 3)
+            continue
+        break
+    if not isinstance(js, dict):
+        raise Gagal(f"{path}: HTTP {code} tanpa JSON")
+    if js.get("error"):
+        raise Gagal(f"{path}: {js.get('error')} — {js.get('message', '')}".strip(" —"))
+    if code >= 300:
+        raise Gagal(f"{path}: HTTP {code}")
+    return js.get("response")
+
+
+def _jendela(mulai, akhir, maks_hari):
+    """potong [mulai, akhir] (date) jadi potongan ≤ maks_hari"""
+    a = mulai
+    while a <= akhir:
+        b = min(akhir, a + dt.timedelta(days=maks_hari - 1))
+        yield a, b
+        a = b + dt.timedelta(days=1)
+
+
+def tarik_order(shop_id, token, mulai, akhir):
+    """→ {(tanggal, item_name): {orders, units, gmv}} dari order yang dibuat di [mulai, akhir] WIB"""
+    sns = []
+    for a, b in _jendela(mulai, akhir, 14):
+        t_from = int(dt.datetime.combine(a, dt.time.min, WIB).timestamp())
+        t_to = min(int(dt.datetime.combine(b, dt.time.max, WIB).timestamp()), int(time.time()))
+        cursor = ""
+        for _ in range(500):
+            r = shopee_api("shop", "/api/v2/order/get_order_list", shop_id, token, {
+                "time_range_field": "create_time", "time_from": t_from, "time_to": t_to,
+                "page_size": 100, "cursor": cursor, "response_optional_fields": "order_status"}) or {}
+            for o in r.get("order_list") or []:
+                if o.get("order_sn") and o.get("order_status") not in ORDER_DIKECUALIKAN:
+                    sns.append(o["order_sn"])
+            if not r.get("more"):
+                break
+            cursor = r.get("next_cursor") or ""
+    agg = {}
+    for i in range(0, len(sns), 50):
+        r = shopee_api("shop", "/api/v2/order/get_order_detail", shop_id, token, {
+            "order_sn_list": ",".join(sns[i:i + 50]),
+            "response_optional_fields": "item_list,order_status,create_time"}) or {}
+        for o in r.get("order_list") or []:
+            if o.get("order_status") in ORDER_DIKECUALIKAN:
+                continue
+            tgl = _tgl_shopee(o.get("create_time"))
+            if not tgl:
+                continue
+            per_produk = {}
+            for it in o.get("item_list") or []:
+                nama = (it.get("item_name") or f"item {it.get('item_id')}").strip()
+                qty = int(_num(it.get("model_quantity_purchased")))
+                harga = _num(it.get("model_discounted_price")) or _num(it.get("model_original_price"))
+                d = per_produk.setdefault(nama, [0, 0.0])
+                d[0] += qty
+                d[1] += harga * qty
+            for nama, (qty, gmv) in per_produk.items():
+                a = agg.setdefault((tgl, nama), {"orders": 0, "units": 0, "gmv": 0.0})
+                a["orders"] += 1
+                a["units"] += qty
+                a["gmv"] += gmv
+    return agg, len(sns)
+
+
+def _metrik_iklan(m):
+    return {
+        "expense": _num(m.get("expense")),
+        "ad_gmv": _num(m.get("broad_gmv")),
+        "ad_orders": int(_num(m.get("broad_order"))),
+        "impressions": int(_num(m.get("impression"))),
+        "clicks": int(_num(m.get("clicks"))),
+    }
+
+
+def tarik_iklan(shop_id, token, mulai, akhir):
+    """→ (per_toko {tanggal: metrik}, per_iklan {(tanggal, ad_name): metrik}, catatan)"""
+    catatan = []
+    # API iklan Shopee: tanggal mulai ≠ tanggal akhir, rentang ≤ 1 bulan, akhir ≤ hari ini
+    if mulai == akhir:
+        mulai = mulai - dt.timedelta(days=1)
+    per_toko = {}
+    for a, b in _jendela(mulai, akhir, 28):
+        if a == b:
+            a = a - dt.timedelta(days=1)
+        r = shopee_api("ads", "/api/v2/ads/get_all_cpc_ads_daily_performance", shop_id, token,
+                       {"start_date": a.strftime("%d-%m-%Y"), "end_date": b.strftime("%d-%m-%Y")})
+        daftar = r if isinstance(r, list) else (r or {}).get("metrics_list") or (r or {}).get("list") or []
+        for m in daftar:
+            tgl = _tgl_shopee(m.get("date"))
+            if tgl and mulai <= tgl <= akhir:
+                per_toko[tgl] = _metrik_iklan(m)
+
+    per_iklan = {}
+    try:
+        ids, offset = [], 0
+        for _ in range(50):
+            r = shopee_api("ads", "/api/v2/ads/get_product_level_campaign_id_list", shop_id, token,
+                           {"ad_type": "all", "offset": offset, "limit": 100}) or {}
+            r = r[0] if isinstance(r, list) and r else r
+            lst = r.get("campaign_list") or []
+            ids += [str(c.get("campaign_id")) for c in lst if c.get("campaign_id")]
+            if not r.get("has_next_page") or not lst:
+                break
+            offset += len(lst)
+        for i in range(0, len(ids), 100):
+            for a, b in _jendela(mulai, akhir, 28):
+                if a == b:
+                    a = a - dt.timedelta(days=1)
+                r = shopee_api("ads", "/api/v2/ads/get_product_campaign_daily_performance", shop_id, token, {
+                    "start_date": a.strftime("%d-%m-%Y"), "end_date": b.strftime("%d-%m-%Y"),
+                    "campaign_id_list": ",".join(ids[i:i + 100])})
+                blok = r if isinstance(r, list) else [r or {}]
+                for bl in blok:
+                    for c in (bl or {}).get("campaign_list") or []:
+                        nama = (c.get("ad_name") or f"Iklan {c.get('campaign_id')}").strip()
+                        for m in c.get("metrics_list") or c.get("metrics") or []:
+                            tgl = _tgl_shopee(m.get("date"))
+                            if not tgl or not (mulai <= tgl <= akhir):
+                                continue
+                            x = _metrik_iklan(m)
+                            d = per_iklan.setdefault((tgl, nama), {k: 0 for k in x})
+                            for k, v in x.items():
+                                d[k] += v
+        catatan.append(f"{len(ids)} kampanye iklan produk")
+    except Gagal as e:
+        catatan.append(f"rincian iklan per produk tidak tersedia ({str(e)[:120]}) — spend dicatat per toko")
+        per_iklan = {}
+    return per_toko, per_iklan, catatan
+
+
+def _pajak_shopee(db):
+    """[(berlaku_mulai, pct)] menaik — dari Pengaturan → Pajak Spend → Shopee PPN"""
+    try:
+        rows = db.rows("select berlaku_mulai, pct from public.ads_tax_versions where platform = 'shopee' order by berlaku_mulai")
+    except Gagal:
+        return []
+    return [(r["berlaku_mulai"], _num(r["pct"])) for r in rows if r.get("berlaku_mulai") is not None]
+
+
+def _pct_pada(pajak, tgl):
+    pct = 0.0
+    for mulai, p in pajak:
+        if isinstance(mulai, str):
+            mulai = dt.date.fromisoformat(mulai[:10])
+        if mulai <= tgl:
+            pct = p
+    return pct
+
+
+def _token_aktif(db, env):
+    rows = db.rows("""
+        select app, shop_id, shop_name, access_token from ads.shopee_tokens
+        where env = $1 and access_expires_at > now() + interval '2 minutes'
+    """, env)
+    tok = {}
+    for r in rows:
+        t = tok.setdefault(int(r["shop_id"]), {"shop_name": r.get("shop_name")})
+        t[r["app"]] = r["access_token"]
+        t["shop_name"] = t.get("shop_name") or r.get("shop_name")
+    return tok
+
+
+def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak):
+    nama_toko = info.get("shop_name") or f"shop {shop_id}"
+    toko = db.rows("select brand from ads.shopee_shops where shop_id = $1", shop_id)
+    if toko and toko[0].get("brand"):
+        brand = toko[0]["brand"]
+    else:
+        brand = tebak_brand(nama_toko)
+        db.rows("""insert into ads.shopee_shops (shop_id, shop_name, brand) values ($1, $2, $3)
+                   on conflict (shop_id) do update set shop_name = excluded.shop_name""", shop_id, nama_toko, brand)
+
+    catatan = []
+    if not info.get("shop"):
+        raise Gagal("token app Order & Produk tidak aktif — hubungkan ulang toko ini")
+    orders, n_order = tarik_order(shop_id, info["shop"], mulai, akhir)
+    catatan.append(f"{n_order} order")
+
+    per_toko, per_iklan = {}, {}
+    if info.get("ads"):
+        per_toko, per_iklan, c = tarik_iklan(shop_id, info["ads"], mulai, akhir)
+        catatan += c
+    else:
+        catatan.append("app Iklan belum terhubung — spend 0")
+
+    # nama iklan → nama produk (sama persis, abaikan huruf besar/spasi)
+    nama_produk = {_norm(n): n for (_, n) in orders}
+    for r in db.rows("select distinct product from public.shopee_daily where shop_id = $1", shop_id):
+        nama_produk.setdefault(_norm(r["product"]), r["product"])
+
+    baris = {}
+
+    def ambil(tgl, produk):
+        return baris.setdefault((tgl, produk), {"orders": 0, "units": 0, "gmv": 0.0, "expense": 0.0, "ad_gmv": 0.0,
+                                               "ad_orders": 0, "impressions": 0, "clicks": 0})
+
+    for (tgl, produk), o in orders.items():
+        b = ambil(tgl, produk)
+        b["orders"] += o["orders"]
+        b["units"] += o["units"]
+        b["gmv"] += o["gmv"]
+    iklan_per_tgl = {}
+    for (tgl, ad_name), m in per_iklan.items():
+        b = ambil(tgl, nama_produk.get(_norm(ad_name), ad_name))
+        for k in ("expense", "ad_gmv", "ad_orders", "impressions", "clicks"):
+            b[k] += m[k]
+        iklan_per_tgl[tgl] = iklan_per_tgl.get(tgl, 0.0) + m["expense"]
+    # sisa biaya iklan toko yang tidak terpetakan ke kampanye produk
+    for tgl, m in per_toko.items():
+        sisa = m["expense"] - iklan_per_tgl.get(tgl, 0.0)
+        if sisa > 1:
+            b = ambil(tgl, PRODUK_IKLAN_LAIN)
+            b["expense"] += sisa
+            if not per_iklan:
+                for k in ("ad_gmv", "ad_orders", "impressions", "clicks"):
+                    b[k] += m[k]
+
+    perintah = [("delete from public.shopee_daily where shop_id = $1 and date between $2 and $3", (shop_id, mulai, akhir))]
+    for (tgl, produk), b in sorted(baris.items()):
+        spend = round(b["expense"] * (1 + _pct_pada(pajak, tgl) / 100), 2)
+        perintah.append(("""
+            insert into public.shopee_daily (date, shop_id, shop_name, brand, product, orders, units, gmv, spend, expense_raw,
+                                             ad_gmv, ad_orders, impressions, clicks, cpr, roas, updated_at)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
+        """, (tgl, shop_id, nama_toko, brand, produk[:300], int(b["orders"]), int(b["units"]), round(b["gmv"], 2), spend,
+              round(b["expense"], 2), round(b["ad_gmv"], 2), int(b["ad_orders"]), int(b["impressions"]), int(b["clicks"]),
+              round(spend / b["orders"], 2) if b["orders"] and spend > 0 else None,
+              round(b["gmv"] / spend, 4) if spend > 0 else None)))
+    perintah.append(("""update ads.shopee_shops set last_sync_at = now(), last_sync_ok = true, last_sync_note = $2,
+                               shop_name = $3 where shop_id = $1""", (shop_id, "; ".join(catatan)[:500], nama_toko)))
+    db.transaksi(perintah)
+    tot_gmv = sum(b["gmv"] for b in baris.values())
+    tot_spend = sum(b["expense"] for b in baris.values())
+    return brand, nama_toko, len(baris), tot_gmv, tot_spend, catatan
+
+
+def cmd_shopee_sync(db, hari=3):
+    env = shopee_env()
+    # perbarui dulu token yang hampir habis (diam kalau tidak ada)
+    try:
+        cmd_shopee_refresh(db, diam=True)
+    except Gagal as e:
+        print(f"catatan refresh: {e}")
+    akhir = dt.datetime.now(WIB).date()
+    mulai = akhir - dt.timedelta(days=max(1, hari) - 1)
+    tok = _token_aktif(db, env)
+    if not tok:
+        print(f"Tidak ada toko Shopee ({env}) dengan token aktif.")
+        print("HASIL: SEMUA OK")
+        return
+    pajak = _pajak_shopee(db)
+    gagal = 0
+    print(f"Sync Shopee {env}: {mulai} s/d {akhir} (WIB), {len(tok)} toko")
+    for shop_id, info in sorted(tok.items()):
+        try:
+            brand, nama, n, gmv, exp, cat = sync_satu_toko(db, shop_id, info, mulai, akhir, pajak)
+            print(f"OK    {nama} → {brand}: {n} baris, GMV {gmv:,.0f}, biaya iklan {exp:,.0f} ({'; '.join(cat)})")
+        except Gagal as e:
+            gagal += 1
+            pesan = str(e)[:300]
+            try:
+                db.rows("""insert into ads.shopee_shops (shop_id, shop_name, brand, last_sync_at, last_sync_ok, last_sync_note)
+                           values ($1, $2, $3, now(), false, $4)
+                           on conflict (shop_id) do update set last_sync_at = now(), last_sync_ok = false,
+                                                              last_sync_note = excluded.last_sync_note""",
+                        shop_id, info.get("shop_name"), tebak_brand(info.get("shop_name")), pesan)
+            except Gagal:
+                pass
+            print(f"GAGAL {info.get('shop_name') or shop_id}: {pesan}")
+    if gagal:
+        raise Gagal(f"{gagal} dari {len(tok)} toko gagal disinkron")
     print("HASIL: SEMUA OK")
+
+
+def _bentuk(v, d=0):
+    """ringkas struktur JSON (kunci & tipe) tanpa isi nilai — aman untuk dibagikan"""
+    if d > 7:
+        return "…"
+    if isinstance(v, dict):
+        return {k: _bentuk(x, d + 1) for k, x in list(v.items())[:40]}
+    if isinstance(v, list):
+        return [f"{len(v)} item", _bentuk(v[0], d + 1)] if v else "[]"
+    return type(v).__name__
+
+
+def cmd_shopee_probe(db):
+    """tampilkan BENTUK respons API Shopee (tanpa nilai/token) untuk toko pertama — bahan debug"""
+    tok = _token_aktif(db, shopee_env())
+    if not tok:
+        print("Tidak ada toko dengan token aktif.")
+        return
+    shop_id, info = sorted(tok.items())[0]
+    hari_ini = dt.datetime.now(WIB).date()
+    kemarin = hari_ini - dt.timedelta(days=1)
+    t_from = int(dt.datetime.combine(kemarin, dt.time.min, WIB).timestamp())
+    uji = []
+    if info.get("shop"):
+        uji.append(("shop", "/api/v2/order/get_order_list", {"time_range_field": "create_time", "time_from": t_from,
+                                                            "time_to": int(time.time()), "page_size": 5,
+                                                            "response_optional_fields": "order_status"}))
+    if info.get("ads"):
+        d = {"start_date": kemarin.strftime("%d-%m-%Y"), "end_date": hari_ini.strftime("%d-%m-%Y")}
+        uji += [("ads", "/api/v2/ads/get_all_cpc_ads_daily_performance", d),
+                ("ads", "/api/v2/ads/get_product_level_campaign_id_list", {"ad_type": "all", "offset": 0, "limit": 5})]
+    print(f"Toko: {info.get('shop_name')} (shop_id {shop_id})")
+    for app, path, params in uji:
+        try:
+            r = shopee_api(app, path, shop_id, info[app], params)
+            print(f"\n{path}:\n{json.dumps(_bentuk(r), ensure_ascii=False, indent=1)}")
+            if path.endswith("get_order_list"):
+                sns = [o.get("order_sn") for o in (r or {}).get("order_list") or [] if o.get("order_sn")][:2]
+                if sns:
+                    d = shopee_api("shop", "/api/v2/order/get_order_detail", shop_id, info["shop"], {
+                        "order_sn_list": ",".join(sns), "response_optional_fields": "item_list,order_status,create_time"})
+                    print(f"\n/api/v2/order/get_order_detail:\n{json.dumps(_bentuk(d), ensure_ascii=False, indent=1)}")
+        except Gagal as e:
+            print(f"\n{path}: GAGAL {e}")
 
 
 # ---------------------------------------------------------------- jadwal (crontab)
@@ -469,6 +896,16 @@ def cmd_hapus_jadwal():
 
 # ---------------------------------------------------------------- main
 
+def _arg_hari(argv):
+    """--hari N (1–90), default 3"""
+    if "--hari" in argv:
+        i = argv.index("--hari")
+        if i + 1 < len(argv) and argv[i + 1].isdigit():
+            return max(1, min(90, int(argv[i + 1])))
+        raise Gagal("pakai: shopee-sync --hari N (1–90)")
+    return 3
+
+
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
         print(__doc__)
@@ -488,6 +925,8 @@ def main(argv):
             "verifikasi": lambda: cmd_verifikasi(db),
             "shopee-status": lambda: cmd_shopee_status(db),
             "shopee-refresh": lambda: cmd_shopee_refresh(db, semua="--semua" in argv[2:]),
+            "shopee-sync": lambda: cmd_shopee_sync(db, hari=_arg_hari(argv)),
+            "shopee-probe": lambda: cmd_shopee_probe(db),
         }
         if cmd not in perintah:
             print(f"Perintah tidak dikenal: {cmd}\n{__doc__}")

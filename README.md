@@ -60,6 +60,12 @@ Spend sudah termasuk pajak 2%. **Profit = estimasi** (fee settlement riil, cance
 - On/off creative & target CPR hanya untuk email yang lolos `ads.is_creative_editor()`; ini terpisah dari editor HPP.
 - **Menu Pengaturan hanya untuk email di `ads.settings_editors`; user lain hanya bisa melihat.** Status editor diambil dari RPC `ads.is_settings_editor()` sekali per sesi (diulang saat refresh atau user berganti). User view-only tidak melihat menu Pengaturan, dan membuka `/pengaturan` langsung diarahkan ke Ringkasan; bila cek gagal, user diperlakukan sebagai bukan editor. Ringkasan, Detail Brand, Tren, dan Komparasi tetap bisa dibuka semua user yang login. Penolakan sebenarnya tetap di database: semua RPC tulis (`ads.set_hpp`, `ads.import_hpp`, `ads.set_tax`, `ads.delete_future_version`) menolak non-editor.
 
+### Platform Shopee (data)
+
+- Pilihan **Semua / TikTok / Shopee** di Ringkasan, Detail Brand, dan Tren (disimpan per tab). Komparasi masih TikTok saja (RPC `ads.compare`/`ads.period_summary`).
+- Data Shopee dibaca dari `public.shopee_daily` (kolom inti sama dengan `ads_daily` + `shop_name`), diisi Hermes (`shopee-sync`, tiap 30 menit, 3 hari terakhir) dari Shopee Open API: order (`get_order_list`/`get_order_detail`) dan iklan (`get_all_cpc_ads_daily_performance`, kampanye produk).
+- Profit Shopee belum dihitung (`profit` null) → di tampilan Shopee profit/POAS/NPM "—"; di Semua, profit/POAS/NPM hanya dari TikTok (label "tanpa Shopee"). Bila tabel `shopee_daily` belum ada, data Shopee dilewati tanpa mengganggu TikTok.
+
 ### Shopee Open Platform (koneksi toko)
 
 - **Hubungkan toko** → `GET /api/shopee/connect/[app]` (cek sesi + `ads.is_settings_editor()`, cookie state httpOnly 15 menit) → halaman otorisasi Shopee → `GET /api/shopee/callback/[app]?code&shop_id` → tukar code jadi token (server) → `ads.shopee_save_token` → kembali ke Pengaturan → Shopee.

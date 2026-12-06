@@ -21,7 +21,7 @@ export default function RingkasanPage() {
       t: sumRows(filterBrand(rows, b)),
       warn: products.filter((p) => p.brand === b && p.spend + p.gmv > 0 && isWarning(p)).length,
     }))
-    const warnings = products.filter((p) => p.spend + p.gmv > 0 && isWarning(p)).sort((a, b) => a.profit - b.profit)
+    const warnings = products.filter((p) => p.spend + p.gmv > 0 && isWarning(p)).sort((a, b) => (a.profit ?? 0) - (b.profit ?? 0))
     return { total: sumRows(rows), brands, warnings }
   }, [rows])
 

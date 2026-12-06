@@ -1,7 +1,7 @@
 ---
 name: iklan-freca
-description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase, koneksi & refresh token Shopee Open Platform untuk toko-toko Freca. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, atau pasang jadwal refresh.
-version: 1.1.0
+description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal, token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
+version: 1.2.0
 ---
 
 # iklan-freca — database dashboard iklan + token Shopee
@@ -43,7 +43,7 @@ Aturan:
 - Script menolak jalan kalau database tidak punya `public.ads_daily` + `ads.is_settings_editor()` (= bukan database Freca Ads).
 - Driver Postgres dipilih otomatis: asyncpg → psycopg2 → psycopg → psql (paksa dengan `DB_DRIVER=...` kalau perlu).
 
-## Status awal (v1.1)
+## Status awal
 
 - Tabel `ads.shopee_tokens` belum ada → perlu `migrate`.
 - Belum ada toko Shopee terhubung. Toko dihubungkan Fahmi lewat web: Pengaturan → tab **Shopee** → **Hubungkan toko**.
@@ -73,9 +73,32 @@ Setelah Fahmi menghubungkan toko: jalankan `shopee-status` dan laporkan daftar t
 | `shopee-status` | daftar toko terhubung, status, masa berlaku (tanpa token) | daftar / "Belum ada toko" |
 | `shopee-refresh` | perbarui token yang habis dalam 90 menit | `HASIL: SEMUA OK` |
 | `shopee-refresh --semua` | perbarui semua token (mis. setelah Mac Mini mati lama) | `HASIL: SEMUA OK` |
+| `shopee-sync` | tarik order + iklan Shopee semua toko (3 hari terakhir) ke `public.shopee_daily` | `HASIL: SEMUA OK` |
+| `shopee-sync --hari N` | sama, N hari terakhir (maks 90) — untuk isi ulang | `HASIL: SEMUA OK` |
+| `shopee-probe` | bentuk respons API Shopee (tanpa nilai/token), untuk debug | daftar kunci JSON |
 | `pasang-jadwal` / `hapus-jadwal` | pasang / hapus crontab refresh tiap jam | `HASIL: SEMUA OK` |
 
 Log jadwal: `~/.hermes/logs/iklan-freca-shopee.log`.
+
+## Update v1.2 — tarik data Shopee ke dashboard (platform Shopee)
+
+Dashboard sekarang punya pilihan platform **Semua / TikTok / Shopee**. Data Shopee diisi skill ini ke tabel `public.shopee_daily`
+(per tanggal WIB × toko × produk). Toko → brand ditebak dari nama toko (mis. "Ghazal Parfum" → Ghazal), disimpan di `ads.shopee_shops`.
+
+1. Timpa skill dengan zip v1.2 (ke lokasi skill yang dipakai, termasuk salinan di `/opt/data/home/.hermes/skills` bila ada).
+2. `migrate` → harus berakhir `HASIL: SEMUA OK` (sekarang 11 baris OK, termasuk `public.shopee_daily` & `ads.shopee_shops`).
+3. `shopee-probe` → tampilkan BENTUK respons API Shopee (tanpa nilai/token). Kirim hasilnya utuh ke Fahmi (untuk Claude).
+4. `shopee-sync --hari 30` (isi data 30 hari terakhir) → per toko baris `OK … GMV …, biaya iklan …`, akhir `HASIL: SEMUA OK`.
+5. Jadwal baru di fitur jadwal Hermes: **`shopee-sync` tiap 30 menit** (default 3 hari terakhir, sudah termasuk refresh token yang
+   hampir habis). Job `iklan-freca-shopee-refresh` tiap jam tetap dibiarkan. Lapor ke Fahmi hanya kalau hasilnya `GAGAL`.
+6. Laporan ke Fahmi: hasil langkah 2–5 (ringkasan per toko: GMV & biaya iklan), tanpa token.
+
+Catatan isi data:
+- GMV = harga setelah diskon × qty, dari pesanan selain CANCELLED / IN_CANCEL / UNPAID (tanggal = waktu pesanan dibuat, WIB).
+- Spend = biaya iklan Shopee × (1 + pajak Shopee dari Pengaturan → Pajak Spend → Shopee PPN).
+- Biaya iklan dipetakan ke produk lewat nama iklan = nama produk. Nama iklan yang tidak cocok tampil sebagai produk sendiri;
+  sisa biaya iklan toko yang tidak masuk kampanye produk → "(Iklan Shopee lainnya)".
+- Profit Shopee belum dihitung (kolom profit kosong) — tahap berikutnya.
 
 ## Ganti ke Live (setelah Go-Live disetujui Shopee)
 
@@ -102,4 +125,7 @@ Token sandbox lama tetap tersimpan tapi tidak di-refresh lagi (refresh hanya unt
 | `Shopee: error_auth — Invalid refresh_token` | refresh token kedaluwarsa / toko mencabut izin | minta Fahmi **Hubungkan toko** ulang dari web untuk toko itu |
 | `Shopee: error_sign` | Partner Key salah / tertukar sandbox-live | cek 4 baris SHOPEE_* dan SHOPEE_ENV |
 | `Partner ID/KEY belum diisi` | kredensial Shopee kosong | minta Partner ID/Key dari Fahmi |
-| `perintah crontab tidak ada` | mesin tanpa crontab | pakai fitur jadwal Hermes (lihat Update v1.0 langkah 4) |
+| `perintah crontab tidak ada` | mesin tanpa crontab | pakai fitur jadwal Hermes |
+| `token app Order & Produk tidak aktif` (shopee-sync) | token toko kedaluwarsa / belum dihubungkan | minta Fahmi **Hubungkan toko** ulang untuk app Order & Produk |
+| `rincian iklan per produk tidak tersedia` | API kampanye iklan menolak | bukan gagal: spend tetap dicatat per toko sebagai "(Iklan Shopee lainnya)". Kirim pesannya ke Fahmi |
+| `/api/v2/...: error_permission` / `error_auth` | app belum punya izin API itu / token salah app | kirim pesan persis ke Fahmi |
