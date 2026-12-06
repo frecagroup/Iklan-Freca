@@ -4,7 +4,6 @@
 import { PRESETS, useDashboard, type Preset } from '@/lib/data'
 import { tanggal } from '@/lib/format'
 import { DateRangePicker, type RangePresetKey } from './date-range-picker'
-import { PlatformFilter } from './platform-filter'
 import { cn } from '@/lib/cn'
 
 // preset di popup kalender yang punya chip sendiri
@@ -15,7 +14,6 @@ export function PeriodFilter() {
 
   return (
     <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
-      <PlatformFilter className="mb-2.5" />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map(([k, l]) => (

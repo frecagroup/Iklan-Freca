@@ -13,7 +13,7 @@ export type DayPoint = {
   label: string
   gmv: number
   spend: number
-  profit: number | null
+  profit: number
   npm: number | null
   roas: number | null
   orders: number
@@ -58,7 +58,7 @@ function MoneyTip({ active, payload }: TipProps) {
         <div key={m.key} className="flex items-center gap-2 py-0.5">
           <span className="h-2 w-2 rounded-full" style={{ background: m.color }} />
           <span className="text-muted-foreground">{m.label}</span>
-          <span className={cn('ml-auto font-semibold tabular-nums text-foreground', m.key === 'profit' && (p.profit ?? 0) < 0 && 'text-destructive')}>
+          <span className={cn('ml-auto font-semibold tabular-nums text-foreground', m.key === 'profit' && p.profit < 0 && 'text-destructive')}>
             {rupiah(p[m.key])}
           </span>
         </div>
@@ -210,7 +210,7 @@ export function DailyTable({ data }: { data: DayPoint[] }) {
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(p.gmv)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(p.spend)}</td>
-                    <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', (p.profit ?? 0) < 0 && 'text-destructive')}>{rupiah(p.profit)}</td>
+                    <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', p.profit < 0 && 'text-destructive')}>{rupiah(p.profit)}</td>
                     <td
                       className={cn(
                         'whitespace-nowrap px-3 py-2 text-right tabular-nums',

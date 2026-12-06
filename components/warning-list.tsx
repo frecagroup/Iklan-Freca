@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { Card } from './ui'
 import { WarnBadge } from './metrics-view'
 import { percent, rupiah } from '@/lib/format'
-import { brandSlug, warningReason, type ProductTotals, productKey } from '@/lib/metrics'
+import { brandSlug, warningReason, type ProductTotals } from '@/lib/metrics'
 import { cn } from '@/lib/cn'
 
 /** Daftar produk yang perlu dicek (NPM < 10% atau profit negatif) */
@@ -26,14 +26,14 @@ export function WarningList({ items }: { items: ProductTotals[] }) {
       </div>
       <ul className="divide-y divide-border">
         {shown.map((p) => (
-          <li key={productKey(p)}>
+          <li key={`${p.brand}-${p.product}`}>
             <Link href={`/brand/${brandSlug(p.brand)}`} className="flex items-center gap-3 py-2.5 hover:opacity-80">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-foreground">{p.product}</p>
                 <p className="text-xs text-muted-foreground">{p.brand}</p>
               </div>
               <div className="text-right">
-                <p className={cn('text-sm font-semibold tabular-nums', (p.profit ?? 0) < 0 ? 'text-destructive' : 'text-foreground')}>{rupiah(p.profit)}</p>
+                <p className={cn('text-sm font-semibold tabular-nums', p.profit < 0 ? 'text-destructive' : 'text-foreground')}>{rupiah(p.profit)}</p>
                 <p className="text-xs tabular-nums text-muted-foreground">NPM {percent(p.npm)}</p>
               </div>
               <WarnBadge>{warningReason(p)}</WarnBadge>

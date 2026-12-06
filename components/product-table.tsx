@@ -3,9 +3,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-react'
 import { WarnBadge } from './metrics-view'
-import { PlatformBadge } from './platform-filter'
 import { decimal, integer, percent, rupiah } from '@/lib/format'
-import { isWarning, NPM_THRESHOLD, warningReason, productKey, type ProductTotals, type Totals } from '@/lib/metrics'
+import { isWarning, NPM_THRESHOLD, warningReason, type ProductTotals, type Totals } from '@/lib/metrics'
 import { cn } from '@/lib/cn'
 
 type Key = 'product' | 'gmv' | 'orders' | 'spend' | 'cpr' | 'roas' | 'profit' | 'poas' | 'npm'
@@ -54,9 +53,9 @@ function Incomplete({ n }: { n?: number }) {
 }
 
 function tone(key: Key, t: Totals): string {
-  if (key === 'profit' && (t.profit ?? 0) < 0) return 'text-destructive'
+  if (key === 'profit' && t.profit < 0) return 'text-destructive'
   if (key === 'poas' && t.poas !== null && t.poas < 0) return 'text-destructive'
-  if (key === 'npm' && ((t.profit ?? 0) < 0 || (t.npm !== null && t.npm < NPM_THRESHOLD))) return 'text-destructive'
+  if (key === 'npm' && (t.profit < 0 || (t.npm !== null && t.npm < NPM_THRESHOLD))) return 'text-destructive'
   return ''
 }
 
@@ -95,7 +94,6 @@ export function ProductTable({
   }, [expandable])
 
   const [sort, setSort] = useState<{ key: Key; dir: 'asc' | 'desc' }>({ key: 'gmv', dir: 'desc' })
-  const mixed = new Set(items.map((p) => p.platform ?? 'tiktok')).size > 1
 
   const sorted = useMemo(() => {
     const arr = [...items]
@@ -156,7 +154,7 @@ export function ProductTable({
             )}
             {sorted.map((p) => {
               const warn = p.spend + p.gmv > 0 && isWarning(p)
-              const k = productKey(p)
+              const k = `${p.brand}|${p.product}`
               const isOpen = !!renderDetail && open.has(k)
               return (
                 <Fragment key={k}>
@@ -189,7 +187,6 @@ export function ProductTable({
                         </button>
                       )}
                       <span className="truncate">{p.product}</span>
-                      {mixed && p.platform && <PlatformBadge platform={p.platform} />}
                     </p>
                     {warn && (
                       <div className="mt-0.5">

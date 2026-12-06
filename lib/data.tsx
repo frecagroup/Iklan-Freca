@@ -15,7 +15,7 @@ import {
 import { getSupabase } from './supabase/client'
 import { addDays, todayWIB } from './format'
 import { fetchIsEditor } from './settings'
-import type { AdsRow, Platform } from './metrics'
+import type { AdsRow } from './metrics'
 
 // ---------------- Periode ----------------
 
@@ -101,52 +101,7 @@ function subscribePeriod(l: () => void) {
   }
 }
 
-// ---------------- Platform (Semua / TikTok / Shopee) ----------------
-
-export type PlatformFilter = Platform | 'all'
-export const PLATFORM_OPTIONS: Array<[PlatformFilter, string]> = [
-  ['all', 'Semua'],
-  ['tiktok', 'TikTok'],
-  ['shopee', 'Shopee'],
-]
-const PLATFORM_KEY = 'freca-ads-platform'
-let platformState: PlatformFilter | null = null
-const platformListeners = new Set<() => void>()
-
-function readPlatform(): PlatformFilter {
-  if (platformState) return platformState
-  let v: PlatformFilter = 'all'
-  try {
-    const raw = sessionStorage.getItem(PLATFORM_KEY)
-    if (raw === 'tiktok' || raw === 'shopee' || raw === 'all') v = raw
-  } catch {
-    /* abaikan */
-  }
-  platformState = v
-  return v
-}
-
-function writePlatform(v: PlatformFilter) {
-  platformState = v
-  try {
-    sessionStorage.setItem(PLATFORM_KEY, v)
-  } catch {
-    /* abaikan */
-  }
-  platformListeners.forEach((l) => l())
-}
-
-function subscribePlatform(l: () => void) {
-  platformListeners.add(l)
-  return () => {
-    platformListeners.delete(l)
-  }
-}
-
 type Ctx = {
-  /** platform yang ditampilkan (disimpan per tab) */
-  platform: PlatformFilter
-  setPlatform: (p: PlatformFilter) => void
   preset: Preset
   custom: Range
   range: Range
@@ -172,8 +127,6 @@ const DashCtx = createContext<Ctx | null>(null)
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const period = useSyncExternalStore(subscribePeriod, readPeriod, () => serverPeriod)
-  const platform = useSyncExternalStore(subscribePlatform, readPlatform, () => 'all' as PlatformFilter)
-  const setPlatform = useCallback((p: PlatformFilter) => writePlatform(p), [])
   const [tick, setTick] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [sync, setSync] = useState<SyncStatus | null>(null)
@@ -305,8 +258,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   return (
     <DashCtx.Provider
       value={{
-        platform,
-        setPlatform,
         preset: period.preset,
         custom: period.custom,
         range,
@@ -389,19 +340,19 @@ export function errorMessage(e: unknown): string {
   return String(e)
 }
 
-// ---------------- Data ads_daily (TikTok) + shopee_daily (Shopee) ----------------
+// ---------------- Data ads_daily ----------------
 
 const COLS =
   'date,brand,product,orders,gmv,spend,cpr,roas,profit,poas,npm,margin_per_order,fee_pct,cancel_pct,rts_pct,updated_at'
 const PAGE = 1000
 
-async function fetchTable(table: 'ads_daily' | 'shopee_daily', range: Range, brand?: string | null): Promise<Record<string, unknown>[]> {
+async function fetchRange(range: Range, brand?: string | null): Promise<AdsRow[]> {
   const sb = getSupabase()
-  const out: Record<string, unknown>[] = []
+  const out: AdsRow[] = []
   for (let offset = 0; ; offset += PAGE) {
     let q = sb
-      .from(table)
-      .select(table === 'shopee_daily' ? `${COLS},shop_name` : COLS)
+      .from('ads_daily')
+      .select(COLS)
       .gte('date', range.from)
       .lte('date', range.to)
       .order('date', { ascending: true })
@@ -411,42 +362,16 @@ async function fetchTable(table: 'ads_daily' | 'shopee_daily', range: Range, bra
     if (brand) q = q.eq('brand', brand)
     const { data, error } = await q
     if (error) throw error
-    const rows = (data ?? []) as unknown as Record<string, unknown>[]
+    const rows = (data ?? []) as AdsRow[]
     out.push(...rows)
     if (rows.length < PAGE) break
   }
   return out
 }
 
-/** tabel Shopee belum dibuat (migration 0002 belum jalan) → anggap kosong, TikTok tetap tampil */
-function isMissingTable(e: unknown): boolean {
-  const o = (e ?? {}) as { code?: string; message?: string }
-  return o.code === 'PGRST205' || o.code === '42P01' || /shopee_daily/i.test(o.message ?? '')
-}
-
-async function fetchRange(range: Range, brand: string | null | undefined, platform: PlatformFilter): Promise<AdsRow[]> {
-  const [tiktok, shopee] = await Promise.all([
-    platform === 'shopee' ? Promise.resolve([]) : fetchTable('ads_daily', range, brand),
-    platform === 'tiktok'
-      ? Promise.resolve([])
-      : fetchTable('shopee_daily', range, brand).catch((e: unknown) => {
-          if (!isMissingTable(e)) throw e
-          console.warn('[Freca Ads] tabel shopee_daily belum ada — data Shopee dilewati')
-          return []
-        }),
-  ])
-  return [
-    ...tiktok.map((r) => ({ ...(r as unknown as AdsRow), platform: 'tiktok' as const })),
-    ...shopee.map((r) => ({ ...(r as unknown as AdsRow), platform: 'shopee' as const })),
-  ]
-}
-
-/** Ambil baris harian untuk rentang tanggal sesuai pilihan platform; ikut auto-refresh. */
+/** Ambil baris ads_daily untuk rentang tanggal; ikut auto-refresh. */
 export function useAdsRows(range: Range, brand?: string | null) {
-  const { platform } = useDashboard()
   const { from, to } = range
-  const { data, error, loading } = useQuery(`ads|${platform}|${from}|${to}|${brand ?? ''}`, () =>
-    fetchRange({ from, to }, brand, platform),
-  )
+  const { data, error, loading } = useQuery(`ads|${from}|${to}|${brand ?? ''}`, () => fetchRange({ from, to }, brand))
   return { rows: data, error, loading }
 }

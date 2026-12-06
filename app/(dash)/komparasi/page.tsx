@@ -150,10 +150,6 @@ function KomparasiInner() {
 
   return (
     <div className="space-y-4">
-      <p className="rounded-lg border border-orange-500/20 bg-orange-500/5 px-3 py-2 text-xs text-muted-foreground">
-        Komparasi saat ini memakai data <b className="text-foreground">TikTok</b> saja. Data Shopee bisa dilihat di Ringkasan, Detail Brand, dan
-        Tren dengan pilihan platform.
-      </p>
       {/* ---------- pengaturan perbandingan ---------- */}
       <Card className="space-y-4 p-3 md:p-4">
         <div className="flex flex-wrap items-center gap-2">

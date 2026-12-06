@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react'
 import { BrandTabs } from '@/components/brand-tabs'
-import { PlatformFilter } from '@/components/platform-filter'
 import { DailyTable, MoneyChart, NpmChart, type DayPoint } from '@/components/trend-charts'
 import { ErrorBox, ProfitNote } from '@/components/metrics-view'
 import { useAdsRows, useDashboard } from '@/lib/data'
@@ -47,7 +46,6 @@ export default function TrenPage() {
 
   return (
     <div className="space-y-4">
-      <PlatformFilter />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <BrandTabs active={brand} onSelect={(b) => setBrand(b as Brand | null)} withAll />
         <DateRangePicker

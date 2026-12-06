@@ -50,7 +50,7 @@ const statConfig: Record<Variant, { card: string; icon: string; value: string }>
   },
 }
 
-function StatCard({ label, value, icon: Icon, variant, hint }: { label: string; value: string; icon: LucideIcon; variant: Variant; hint?: string }) {
+export function StatCard({ label, value, icon: Icon, variant, hint }: { label: string; value: string; icon: LucideIcon; variant: Variant; hint?: string }) {
   const c = statConfig[variant]
   return (
     <div className={cn('min-w-0 overflow-hidden rounded-xl border p-3.5 md:p-5', c.card)}>
@@ -83,15 +83,9 @@ export function GrandTotal({ t }: { t: Totals }) {
       <StatCard label="GMV" value={rupiah(t.gmv)} icon={CircleDollarSign} variant="blue" />
       <StatCard label="Spend Iklan" value={rupiah(t.spend)} icon={Megaphone} variant="amber" />
       <StatCard label="ROAS" value={decimal(t.roas)} icon={TrendingUp} variant="purple" />
-      <StatCard
-        label="Profit"
-        hint={t.profit === null ? 'Shopee belum dihitung' : t.profitExcludesShopee ? 'estimasi, tanpa Shopee' : 'estimasi'}
-        value={rupiah(t.profit)}
-        icon={Wallet}
-        variant={(t.profit ?? 0) < 0 ? 'red' : 'green'}
-      />
+      <StatCard label="Profit" hint="estimasi" value={rupiah(t.profit)} icon={Wallet} variant={t.profit < 0 ? 'red' : 'green'} />
       <StatCard label="POAS" value={decimal(t.poas)} icon={Target} variant={t.poas !== null && t.poas < 0 ? 'red' : 'purple'} />
-      <StatCard label="NPM" value={percent(t.npm)} icon={Percent} variant={lowNpm || (t.profit ?? 0) < 0 ? 'red' : 'green'} />
+      <StatCard label="NPM" value={percent(t.npm)} icon={Percent} variant={lowNpm || t.profit < 0 ? 'red' : 'green'} />
       <StatCard label="Order" value={integer(t.orders)} icon={ShoppingCart} variant="blue" />
       <StatCard label="CPR" value={rupiah(t.cpr)} icon={Megaphone} variant="amber" />
     </div>
@@ -129,7 +123,7 @@ export function BrandCard({ brand, href, t, warnCount }: { brand: string; href: 
               {warnCount} produk perlu dicek
             </WarnBadge>
           )}
-          {!empty && isWarning(t) && warnCount === 0 && <WarnBadge>{(t.profit ?? 0) < 0 ? 'Rugi' : 'NPM < 10%'}</WarnBadge>}
+          {!empty && isWarning(t) && warnCount === 0 && <WarnBadge>{t.profit < 0 ? 'Rugi' : 'NPM < 10%'}</WarnBadge>}
           <ChevronRight className="ml-auto h-5 w-5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         </div>
         {empty ? (
@@ -139,9 +133,9 @@ export function BrandCard({ brand, href, t, warnCount }: { brand: string; href: 
             <Mini label="GMV" value={rupiah(t.gmv)} />
             <Mini label="Spend" value={rupiah(t.spend)} />
             <Mini label="ROAS" value={decimal(t.roas)} />
-            <Mini label={t.profitExcludesShopee && t.profit !== null ? 'Profit* (tanpa Shopee)' : 'Profit*'} value={rupiah(t.profit)} tone={(t.profit ?? 0) < 0 ? 'bad' : undefined} />
+            <Mini label="Profit*" value={rupiah(t.profit)} tone={t.profit < 0 ? 'bad' : undefined} />
             <Mini label="POAS" value={decimal(t.poas)} tone={t.poas !== null && t.poas < 0 ? 'bad' : undefined} />
-            <Mini label="NPM" value={percent(t.npm)} tone={lowNpm || (t.profit ?? 0) < 0 ? 'bad' : undefined} />
+            <Mini label="NPM" value={percent(t.npm)} tone={lowNpm || t.profit < 0 ? 'bad' : undefined} />
             <Mini label="Order" value={integer(t.orders)} />
             <Mini label="CPR" value={rupiah(t.cpr)} />
           </div>
@@ -157,9 +151,7 @@ export function ProfitNote() {
       <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
       <span>
         <b className="font-semibold text-foreground">Profit = estimasi.</b> Dihitung dari fee settlement riil, cancel/RTS 30 hari, dan HPP
-        master. Spend sudah termasuk pajak 2%. Badge merah = NPM &lt; {NPM_THRESHOLD}% atau profit negatif.{' '}
-        <b className="font-semibold text-foreground">Shopee:</b> GMV = pesanan selain batal/belum dibayar, spend = biaya iklan Shopee +
-        pajak (Pengaturan → Pajak Spend → Shopee PPN), ROAS = GMV ÷ spend. Profit Shopee belum dihitung, jadi profit/POAS/NPM hanya dari TikTok.
+        master. Spend sudah termasuk pajak 2%. Badge merah = NPM &lt; {NPM_THRESHOLD}% atau profit negatif.
       </span>
     </p>
   )
