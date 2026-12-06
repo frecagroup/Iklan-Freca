@@ -60,12 +60,17 @@ Spend sudah termasuk pajak 2%. **Profit = estimasi** (fee settlement riil, cance
 - On/off creative & target CPR hanya untuk email yang lolos `ads.is_creative_editor()`; ini terpisah dari editor HPP.
 - **Menu Pengaturan hanya untuk email di `ads.settings_editors`; user lain hanya bisa melihat.** Status editor diambil dari RPC `ads.is_settings_editor()` sekali per sesi (diulang saat refresh atau user berganti). User view-only tidak melihat menu Pengaturan, dan membuka `/pengaturan` langsung diarahkan ke Ringkasan; bila cek gagal, user diperlakukan sebagai bukan editor. Ringkasan, Detail Brand, Tren, dan Komparasi tetap bisa dibuka semua user yang login. Penolakan sebenarnya tetap di database: semua RPC tulis (`ads.set_hpp`, `ads.import_hpp`, `ads.set_tax`, `ads.delete_future_version`) menolak non-editor.
 
+### Halaman Shopee (`/shopee`)
+
+- Menu khusus **Shopee**: Total, Per Toko (klik kartu → filter produk & harian), Per Produk, Harian. Halaman TikTok (Ringkasan, Detail Brand, Tren, Komparasi) tidak memakai data Shopee. Rencana berikutnya (setelah data Shopee dipastikan benar): satu halaman dengan tab Semua / TikTok / Shopee.
+- Data dari `public.shopee_daily` (per tanggal WIB × toko × produk), diisi Hermes (`shopee-sync`, tiap 30 menit, 3 hari terakhir) dari Shopee Open API: order (`get_order_list`/`get_order_detail`) dan iklan (`get_all_cpc_ads_daily_performance`, kampanye produk). Pajak spend dari Pengaturan → Pajak Spend → Shopee PPN. Profit Shopee belum dihitung.
+
 ### Shopee Open Platform (koneksi toko)
 
 - **Hubungkan toko** → `GET /api/shopee/connect/[app]` (cek sesi + `ads.is_settings_editor()`, cookie state httpOnly 15 menit) → halaman otorisasi Shopee → `GET /api/shopee/callback/[app]?code&shop_id` → tukar code jadi token (server) → `ads.shopee_save_token` → kembali ke Pengaturan → Shopee.
 - Token disimpan di `ads.shopee_tokens` (RLS tanpa policy, hak tabel dicabut dari anon/authenticated → **web tidak bisa membaca token**). Web hanya melihat `ads.shopee_connections()` (tanpa token) dan memutus lewat `ads.shopee_disconnect`.
 - Partner ID/Key hanya env server (`SHOPEE_*`, tanpa `NEXT_PUBLIC_`). `SHOPEE_ENV=sandbox|live`.
-- Access token Shopee habis 4 jam, refresh token 30 hari: di-refresh **Hermes** (Mac Mini) tiap jam lewat skill `ops/hermes-skill/iklan-freca` (`shopee-refresh`). Migration di `supabase/migrations/`, salinan untuk Hermes via `npm run sync-ops`.
+- Access token Shopee habis 4 jam, refresh token 30 hari: di-refresh **Hermes** (server-freca) tiap jam lewat skill `ops/hermes-skill/iklan-freca` (`shopee-refresh`), langsung ke Postgres lokal stack `finance` (`host.orb.internal:5441`) — bukan Supabase cloud (beku). Migration di `supabase/migrations/`, salinan untuk Hermes via `npm run sync-ops`.
 - Redirect URL Domain di console Shopee = `https://ads.frecagroup.id` (atau set `SHOPEE_REDIRECT_BASE`).
 
 ## Deploy

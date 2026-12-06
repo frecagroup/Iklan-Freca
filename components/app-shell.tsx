@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings } from 'lucide-react'
+import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings, ShoppingBag } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { BRANDS, brandSlug } from '@/lib/metrics'
 import { ThemeToggle } from './theme'
@@ -18,6 +18,7 @@ const nav = [
   { href: `/brand/${brandSlug(BRANDS[0])}`, label: 'Detail Brand', short: 'Brand', icon: Store, match: (p: string) => p.startsWith('/brand') },
   { href: '/tren', label: 'Tren', short: 'Tren', icon: TrendingUp, match: (p: string) => p.startsWith('/tren') },
   { href: '/komparasi', label: 'Komparasi', short: 'Banding', icon: GitCompare, match: (p: string) => p.startsWith('/komparasi') },
+  { href: '/shopee', label: 'Shopee', short: 'Shopee', icon: ShoppingBag, match: (p: string) => p.startsWith('/shopee') },
   // editorOnly: hanya tampil bila ads.is_settings_editor() = true
   { href: '/pengaturan', label: 'Pengaturan', short: 'Setting', icon: Settings, match: (p: string) => p.startsWith('/pengaturan'), editorOnly: true },
 ]

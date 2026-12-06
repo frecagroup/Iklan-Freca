@@ -50,7 +50,7 @@ const statConfig: Record<Variant, { card: string; icon: string; value: string }>
   },
 }
 
-function StatCard({ label, value, icon: Icon, variant, hint }: { label: string; value: string; icon: LucideIcon; variant: Variant; hint?: string }) {
+export function StatCard({ label, value, icon: Icon, variant, hint }: { label: string; value: string; icon: LucideIcon; variant: Variant; hint?: string }) {
   const c = statConfig[variant]
   return (
     <div className={cn('min-w-0 overflow-hidden rounded-xl border p-3.5 md:p-5', c.card)}>

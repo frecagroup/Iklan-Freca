@@ -10,8 +10,8 @@
 --   * Web menyimpan token hanya lewat RPC ads.shopee_save_token (cek editor di database),
 --     dipanggil dari API route server /api/shopee/callback/[app].
 --   * Daftar koneksi untuk halaman Pengaturan lewat ads.shopee_connections() — tanpa token.
---   * Refresh token dijalankan Hermes di Mac Mini (perintah: shopee-refresh) memakai
---     Supabase Management API (role postgres), bukan dari web.
+--   * Refresh token dijalankan Hermes di server-freca (perintah: shopee-refresh) langsung ke
+--     Postgres lokal stack finance (role postgres), bukan dari web.
 -- =====================================================================
 
 create schema if not exists ads;
