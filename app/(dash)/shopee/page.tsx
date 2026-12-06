@@ -11,9 +11,10 @@ import {
   ChevronRight,
   CircleDollarSign,
   Info,
+  Percent,
+  TriangleAlert,
+  Wallet,
   Megaphone,
-  MousePointerClick,
-  Package,
   ShoppingCart,
   Store,
   Target,
@@ -30,12 +31,15 @@ import {
   byProduct,
   byShop,
   fetchShopeeRows,
+  isWarning,
   lastUpdated,
+  mergeTotals,
   sumShopee,
   type ProductRow,
   type ShopeeTotals,
 } from '@/lib/shopee/data'
 import { cn } from '@/lib/cn'
+import { NPM_THRESHOLD } from '@/lib/metrics'
 
 export default function ShopeePage() {
   const { range, today, isEditor } = useDashboard()
@@ -89,6 +93,7 @@ export default function ShopeePage() {
       <section className="space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Total Shopee</h3>
         {data ? <ShopeeGrandTotal t={data.total} /> : <SkeletonGrid />}
+        {data && <ProfitNotes t={data.total} isEditor={!!isEditor} />}
       </section>
 
       <section className="space-y-3">
@@ -108,18 +113,25 @@ export default function ShopeePage() {
                       <Store className="h-4 w-4 text-orange-600" />
                       <h4 className="truncate text-base font-bold text-foreground">{s.shop_name}</h4>
                       <span className="rounded bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground">{s.brand}</span>
+                      {isWarning(s) && <WarnBadge>{s.profit < 0 ? 'Rugi' : `NPM < ${NPM_THRESHOLD}%`}</WarnBadge>}
                       <span className="ml-auto text-xs text-muted-foreground">{shop === s.shop_id ? 'dipilih' : 'lihat produk'}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
                       <Mini label="GMV" value={rupiah(s.gmv)} />
                       <Mini label="Spend" value={rupiah(s.spend)} />
                       <Mini label="ROAS" value={decimal(s.roas)} />
+                      <Mini label="Profit" value={s.profitKnown ? rupiah(s.profit) : '—'} bad={s.profitKnown && s.profit < 0} />
+                      <Mini label="POAS" value={decimal(s.poas)} bad={s.poas !== null && s.poas < 0} />
+                      <Mini label="NPM" value={percent(s.npm)} bad={isWarning(s)} />
                       <Mini label="Order" value={integer(s.orders)} />
                       <Mini label="CPR" value={rupiah(s.cpr)} />
-                      <Mini label="GMV Iklan" value={rupiah(s.adGmv)} />
-                      <Mini label="ROAS Iklan" value={decimal(s.adRoas)} />
-                      <Mini label="Klik" value={integer(s.clicks)} />
                     </div>
+                    <p className="mt-3 text-[11px] text-muted-foreground">
+                      Potongan Shopee {percent(s.feePct)} · HPP {s.profitKnown ? rupiah(s.hpp) : '—'} · ROAS Iklan {decimal(s.adRoas)} · Klik {integer(s.clicks)}
+                      {s.hppMissingUnits > 0 && (
+                        <span className="ml-1 font-medium text-amber-700 dark:text-amber-400">· ⚠ {integer(s.hppMissingUnits)} unit tanpa HPP</span>
+                      )}
+                    </p>
                   </Card>
                 </button>
               ))}
@@ -157,7 +169,10 @@ export default function ShopeePage() {
           pesanan dibuat, WIB). <b className="font-semibold text-foreground">Spend</b> = biaya iklan Shopee + pajak (Pengaturan → Pajak Spend
           → Shopee PPN). <b className="font-semibold text-foreground">ROAS</b> = GMV ÷ spend; <b className="font-semibold text-foreground">ROAS Iklan</b>{' '}
           = GMV dari iklan ÷ spend. Biaya iklan yang namanya tidak cocok dengan nama produk tampil sebagai baris sendiri; sisa iklan toko
-          masuk &quot;(Iklan Shopee lainnya)&quot;. Profit Shopee belum dihitung.
+          masuk &quot;(Iklan Shopee lainnya)&quot;. <b className="font-semibold text-foreground">Profit</b> = GMV − potongan Shopee − HPP − spend.
+          Potongan Shopee (admin, layanan, transaksi, voucher toko, ongkir yang ditanggung toko) diambil dari rincian dana asli pesanan selesai
+          45 hari terakhir per toko. HPP dari master HPP — dicocokkan lewat SKU penjual Shopee = kolom varian.{' '}
+          <b className="font-semibold text-foreground">POAS</b> = profit ÷ spend; <b className="font-semibold text-foreground">NPM</b> = profit ÷ GMV.
         </span>
       </p>
     </div>
@@ -165,32 +180,81 @@ export default function ShopeePage() {
 }
 
 function ShopeeGrandTotal({ t }: { t: ShopeeTotals }) {
+  const warn = isWarning(t)
   return (
-    <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
-      <StatCard label="GMV" value={rupiah(t.gmv)} icon={CircleDollarSign} variant="blue" />
-      <StatCard label="Spend Iklan" value={rupiah(t.spend)} icon={Megaphone} variant="amber" />
-      <StatCard label="ROAS" value={decimal(t.roas)} icon={TrendingUp} variant="purple" />
-      <StatCard label="Order" value={integer(t.orders)} icon={ShoppingCart} variant="blue" />
-      <StatCard label="CPR" value={rupiah(t.cpr)} icon={Megaphone} variant="amber" />
-      <StatCard label="Unit terjual" value={integer(t.units)} icon={Package} variant="green" />
-      <StatCard label="ROAS Iklan" hint="GMV iklan ÷ spend" value={decimal(t.adRoas)} icon={Target} variant="purple" />
-      <StatCard label="Klik Iklan" hint={t.ctr !== null ? `CTR ${percent(t.ctr)}` : undefined} value={integer(t.clicks)} icon={MousePointerClick} variant="green" />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+        <StatCard label="GMV" value={rupiah(t.gmv)} icon={CircleDollarSign} variant="blue" />
+        <StatCard label="Spend Iklan" value={rupiah(t.spend)} icon={Megaphone} variant="amber" />
+        <StatCard label="ROAS" value={decimal(t.roas)} icon={TrendingUp} variant="purple" />
+        <StatCard label="Profit" value={t.profitKnown ? rupiah(t.profit) : '—'} icon={Wallet} variant={t.profit < 0 ? 'red' : 'green'} />
+        <StatCard label="POAS" value={decimal(t.poas)} icon={Target} variant={t.poas !== null && t.poas < 0 ? 'red' : 'purple'} />
+        <StatCard label="NPM" value={percent(t.npm)} icon={Percent} variant={warn ? 'red' : 'green'} />
+        <StatCard label="Order" value={integer(t.orders)} icon={ShoppingCart} variant="blue" />
+        <StatCard label="CPR" value={rupiah(t.cpr)} icon={Megaphone} variant="amber" />
+      </div>
+      <Card className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:grid-cols-3 lg:grid-cols-6">
+        <Mini label="Potongan Shopee" value={percent(t.feePct)} />
+        <Mini label="Pendapatan bersih" value={t.profitKnown ? rupiah(t.netRevenue) : '—'} />
+        <Mini label="HPP" value={t.profitKnown ? rupiah(t.hpp) : '—'} />
+        <Mini label="Unit terjual" value={integer(t.units)} />
+        <Mini label="ROAS Iklan" value={decimal(t.adRoas)} />
+        <Mini label="Klik Iklan" value={`${integer(t.clicks)}${t.ctr !== null ? ` · CTR ${percent(t.ctr)}` : ''}`} />
+      </Card>
     </div>
   )
 }
 
-function Mini({ label, value }: { label: string; value: string }) {
+function ProfitNotes({ t, isEditor }: { t: ShopeeTotals; isEditor: boolean }) {
+  if (t.hppMissingUnits <= 0 && !t.profitGap) return null
+  return (
+    <div className="space-y-2">
+      {t.hppMissingUnits > 0 && (
+        <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
+          <span>
+            {integer(t.hppMissingUnits)} unit terjual belum ketemu HPP-nya, jadi profit di sini <b>lebih tinggi</b> dari aslinya. Produk
+            bertanda ⚠ di tabel. Tambahkan / samakan di master HPP
+            {isEditor ? (
+              <>
+                {' '}
+                (
+                <Link href="/pengaturan?tab=hpp" className="font-semibold underline">
+                  Pengaturan → HPP
+                </Link>
+                )
+              </>
+            ) : null}
+            : isi kolom <b>varian</b> = SKU penjual di Shopee. Profit terhitung ulang di sync berikutnya (maks 30 menit).
+          </span>
+        </p>
+      )}
+      {t.profitGap && (
+        <p className="flex items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-orange-600" />
+          <span>Sebagian tanggal di periode ini belum dihitung profitnya (data sebelum hitungan profit aktif). Profit, POAS &amp; NPM hanya dari tanggal yang sudah dihitung.</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
+function WarnBadge({ children }: { children: React.ReactNode }) {
+  return <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:text-red-300">{children}</span>
+}
+
+function Mini({ label, value, bad }: { label: string; value: string; bad?: boolean }) {
   return (
     <div className="min-w-0">
       <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
-      <p className="truncate text-sm font-semibold tabular-nums text-foreground" title={value}>
+      <p className={cn('truncate text-sm font-semibold tabular-nums text-foreground', bad && 'text-red-600 dark:text-red-400')} title={value}>
         {value}
       </p>
     </div>
   )
 }
 
-type Key = 'product' | 'gmv' | 'orders' | 'units' | 'spend' | 'cpr' | 'roas' | 'adRoas' | 'clicks'
+type Key = 'product' | 'gmv' | 'orders' | 'units' | 'spend' | 'cpr' | 'roas' | 'profit' | 'poas' | 'npm' | 'adRoas' | 'clicks'
 const COLS: Array<{ key: Key; label: string }> = [
   { key: 'product', label: 'Produk' },
   { key: 'gmv', label: 'GMV' },
@@ -199,22 +263,36 @@ const COLS: Array<{ key: Key; label: string }> = [
   { key: 'spend', label: 'Spend' },
   { key: 'cpr', label: 'CPR' },
   { key: 'roas', label: 'ROAS' },
+  { key: 'profit', label: 'Profit' },
+  { key: 'poas', label: 'POAS' },
+  { key: 'npm', label: 'NPM' },
   { key: 'adRoas', label: 'ROAS Iklan' },
   { key: 'clicks', label: 'Klik' },
 ]
 
 function cell(key: Exclude<Key, 'product'>, t: ShopeeTotals): string {
   switch (key) {
+    case 'profit':
+      return t.profitKnown ? rupiah(t.profit) : '—'
     case 'gmv':
     case 'spend':
     case 'cpr':
       return rupiah(t[key])
     case 'roas':
     case 'adRoas':
+    case 'poas':
       return decimal(t[key])
+    case 'npm':
+      return percent(t[key])
     default:
       return integer(t[key])
   }
+}
+
+function bad(key: Exclude<Key, 'product'>, t: ShopeeTotals): boolean {
+  if (key === 'profit' || key === 'poas') return t.profitKnown && t.profit < 0
+  if (key === 'npm') return isWarning(t)
+  return false
 }
 
 const PAGE_SIZES = [10, 25, 50, 100] as const
@@ -235,25 +313,7 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
       return (va - vb) * m
     })
   }, [items, sort])
-  const summary = useMemo(() => {
-    const t: ShopeeTotals = {
-      orders: 0, units: 0, gmv: 0, spend: 0, adGmv: 0, adOrders: 0, impressions: 0, clicks: 0,
-      roas: null, adRoas: null, cpr: null, ctr: null,
-    }
-    for (const p of items) {
-      t.orders += p.orders
-      t.units += p.units
-      t.gmv += p.gmv
-      t.spend += p.spend
-      t.adGmv += p.adGmv
-      t.clicks += p.clicks
-      t.impressions += p.impressions
-    }
-    t.roas = t.spend > 0 ? t.gmv / t.spend : null
-    t.adRoas = t.spend > 0 ? t.adGmv / t.spend : null
-    t.cpr = t.orders > 0 && t.spend > 0 ? t.spend / t.orders : null
-    return t
-  }, [items])
+  const summary = useMemo(() => mergeTotals(items), [items])
   const toggle = (key: Key) => {
     setPage(0) // urutan berubah → kembali ke halaman 1
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'product' ? 'asc' : 'desc' }))
@@ -269,7 +329,7 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] border-collapse text-sm">
+        <table className="w-full min-w-[1100px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/60">
               {COLS.map((c) => {
@@ -305,13 +365,24 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
             {shown.map((p) => (
               <tr key={p.key} className="border-b border-border/70 last:border-0">
                 <td className="sticky-col max-w-[200px] bg-card px-3 py-2.5 align-top sm:max-w-[320px]">
-                  <p className="truncate font-medium text-foreground" title={p.product}>
-                    {p.product}
+                  <p className="flex items-center gap-1 font-medium text-foreground" title={p.product}>
+                    {p.hppMissingUnits > 0 && (
+                      <span title={`${p.hppMissingUnits} unit belum ada HPP — profit terlalu tinggi`} className="flex-shrink-0">
+                        <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
+                      </span>
+                    )}
+                    <span className="truncate">{p.product}</span>
                   </p>
                   {showShop && <p className="truncate text-xs text-muted-foreground">{p.shop_name}</p>}
                 </td>
                 {COLS.slice(1).map((c) => (
-                  <td key={c.key} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                  <td
+                    key={c.key}
+                    className={cn(
+                      'whitespace-nowrap px-3 py-2.5 text-right tabular-nums',
+                      bad(c.key as Exclude<Key, 'product'>, p) && 'font-medium text-red-600 dark:text-red-400',
+                    )}
+                  >
                     {cell(c.key as Exclude<Key, 'product'>, p)}
                   </td>
                 ))}
@@ -385,13 +456,16 @@ function DailyTable({ days, today }: { days: Array<ShopeeTotals & { date: string
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] border-collapse text-sm">
+        <table className="w-full min-w-[840px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
               <th className="sticky-col bg-muted px-3 py-2.5 text-left font-semibold">Tanggal</th>
               <th className="px-3 py-2.5 text-right font-semibold">GMV</th>
               <th className="px-3 py-2.5 text-right font-semibold">Spend</th>
               <th className="px-3 py-2.5 text-right font-semibold">ROAS</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Profit</th>
+              <th className="px-3 py-2.5 text-right font-semibold">POAS</th>
+              <th className="px-3 py-2.5 text-right font-semibold">NPM</th>
               <th className="px-3 py-2.5 text-right font-semibold">Order</th>
               <th className="px-3 py-2.5 text-right font-semibold">CPR</th>
               <th className="px-3 py-2.5 text-right font-semibold">Klik</th>
@@ -407,6 +481,15 @@ function DailyTable({ days, today }: { days: Array<ShopeeTotals & { date: string
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(d.gmv)}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(d.spend)}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{decimal(d.roas)}</td>
+                <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', d.profitKnown && d.profit < 0 && 'text-red-600 dark:text-red-400')}>
+                  {d.profitKnown ? rupiah(d.profit) : '—'}
+                </td>
+                <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', d.profitKnown && d.profit < 0 && 'text-red-600 dark:text-red-400')}>
+                  {decimal(d.poas)}
+                </td>
+                <td className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', isWarning(d) && 'text-red-600 dark:text-red-400')}>
+                  {percent(d.npm)}
+                </td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{integer(d.orders)}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rupiah(d.cpr)}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{integer(d.clicks)}</td>

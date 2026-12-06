@@ -17,7 +17,8 @@ Perintah:
   verifikasi        cek tabel, RLS, fungsi & hak akses Shopee
   shopee-status     daftar toko Shopee yang terhubung (tanpa token)
   shopee-refresh    perbarui access token yang habis dalam 90 menit (--semua: semua token)
-  shopee-sync       tarik order + iklan Shopee semua toko ke public.shopee_daily (default 3 hari; --hari N, maks 90)
+  shopee-sync       tarik order + iklan + HPP + potongan Shopee semua toko ke public.shopee_daily
+                    (default 14 hari; --hari N, maks 90) — termasuk profit, POAS, NPM
   shopee-probe      tampilkan BENTUK respons API Shopee (tanpa nilai/token) untuk debug
   shopee-cek-profit bahan profit: HPP master, varian Shopee terjual 14 hari, rincian biaya (escrow) 3 order selesai
   pasang-jadwal     pasang crontab: shopee-refresh tiap jam (menit 17)
@@ -337,7 +338,12 @@ def cmd_verifikasi(db):
                     and not has_table_privilege('authenticated', 'public.shopee_daily', 'insert') end as daily_baca_saja,
           to_regclass('ads.shopee_shops') is not null                                        as shops,
           case when to_regclass('ads.shopee_shops') is null then false
-               else not has_table_privilege('authenticated', 'ads.shopee_shops', 'select') end as shops_tertutup
+               else not has_table_privilege('authenticated', 'ads.shopee_shops', 'select') end as shops_tertutup,
+          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'shopee_daily'
+             and column_name in ('net_revenue', 'hpp_total', 'hpp_missing_units', 'sku'))::int        as kolom_profit,
+          to_regclass('ads.shopee_order_fee') is not null                                    as order_fee,
+          case when to_regclass('ads.shopee_order_fee') is null then false
+               else not has_table_privilege('authenticated', 'ads.shopee_order_fee', 'select') end as order_fee_tertutup
     """)[0]
     cek = [
         ("tabel ads.shopee_tokens ada", r["tabel"]),
@@ -351,6 +357,8 @@ def cmd_verifikasi(db):
         ("tabel public.shopee_daily ada", r["daily"]),
         ("web hanya bisa BACA shopee_daily", r["daily_baca_saja"]),
         ("tabel ads.shopee_shops ada (tertutup untuk web)", r["shops"] and r["shops_tertutup"]),
+        ("kolom profit Shopee (net_revenue, hpp_total, hpp_missing_units, sku)", r["kolom_profit"] == 4),
+        ("tabel ads.shopee_order_fee ada (tertutup untuk web)", r["order_fee"] and r["order_fee_tertutup"]),
     ]
     gagal = 0
     for label, ok in cek:
@@ -564,8 +572,74 @@ def _jendela(mulai, akhir, maks_hari):
         a = b + dt.timedelta(days=1)
 
 
-def tarik_order(shop_id, token, mulai, akhir):
-    """→ {(tanggal, item_name): {orders, units, gmv}} dari order yang dibuat di [mulai, akhir] WIB"""
+class PetaHpp:
+    """HPP master (public.ads_hpp_current) → HPP per unit untuk item Shopee.
+    Urutan cocok: SKU penjual Shopee (model_sku / item_sku) = kolom varian HPP master → nama varian Shopee
+    → awalan nama produk (nama di HPP master bisa terpotong). Semua di dalam brand toko dulu, baru brand lain
+    kalau hasilnya tunggal."""
+
+    ABAIKAN = ("draft", "nonaktif", "non aktif", "tidak aktif", "hapus", "arsip", "lama")
+
+    def __init__(self, rows):
+        self.per_brand = {}
+        for r in rows:
+            hpp = _num(r.get("hpp"))
+            if hpp <= 0:
+                continue
+            b = _norm(r.get("brand"))
+            catatan = _norm(r.get("catatan"))
+            aktif = not any(k in catatan for k in self.ABAIKAN)
+            self.per_brand.setdefault(b, []).append((_norm(r.get("variant")), _norm(r.get("product_name")), hpp, aktif))
+
+    @staticmethod
+    def _pilih(nilai):
+        """nilai: [(hpp, aktif)] → satu HPP: utamakan baris aktif, lalu yang paling sering, seri → terbesar"""
+        if not nilai:
+            return None
+        aktif = [h for h, a in nilai if a] or [h for h, _ in nilai]
+        hit = {}
+        for h in aktif:
+            hit[h] = hit.get(h, 0) + 1
+        return max(hit, key=lambda h: (hit[h], h))
+
+    def _cari_di(self, rows, kunci, nama, varian_shopee):
+        for k in kunci:
+            nilai = [(h, a) for v, _, h, a in rows if v and v == k]
+            if nilai:
+                return self._pilih(nilai)
+        if len(nama) >= 12:
+            cocok = [(v, h, a) for v, pn, h, a in rows if len(pn) >= 12 and (nama.startswith(pn) or pn.startswith(nama))]
+            if varian_shopee:
+                cocok = [x for x in cocok if x[0] == varian_shopee] or cocok
+            if cocok and len({h for _, h, _ in cocok}) == 1:
+                return cocok[0][1]
+        return None
+
+    def cari(self, brand, item_name, model_name, item_sku, model_sku):
+        kunci = [k for k in (_norm(model_sku), _norm(item_sku), _norm(model_name)) if k]
+        nama, varian = _norm(item_name), _norm(model_name)
+        b = _norm(brand)
+        h = self._cari_di(self.per_brand.get(b, []), kunci, nama, varian)
+        if h is not None:
+            return h
+        # brand lain: hanya kalau SKU-nya cocok dan HPP-nya tunggal
+        nilai = {hh for bb, rows in self.per_brand.items() if bb != b for v, _, hh, _ in rows if v and v in kunci}
+        return nilai.pop() if len(nilai) == 1 else None
+
+
+def muat_hpp(db):
+    try:
+        return PetaHpp(db.rows("select brand, product_name, variant, hpp, catatan from public.ads_hpp_current"))
+    except Gagal as e:
+        print(f"catatan: HPP master tidak terbaca ({str(e)[:120]}) — profit dihitung tanpa HPP")
+        return PetaHpp([])
+
+
+def tarik_order(shop_id, token, mulai, akhir, brand=None, hpp=None):
+    """order yang dibuat di [mulai, akhir] WIB →
+       agg {(tanggal, item_name): {orders, units, gmv, hpp_total, hpp_missing_units, sku}},
+       selesai {order_sn: (tanggal, gmv)} untuk order COMPLETED, jumlah order"""
+    hpp = hpp or PetaHpp([])
     sns = []
     for a, b in _jendela(mulai, akhir, 14):
         t_from = int(dt.datetime.combine(a, dt.time.min, WIB).timestamp())
@@ -581,7 +655,7 @@ def tarik_order(shop_id, token, mulai, akhir):
             if not r.get("more"):
                 break
             cursor = r.get("next_cursor") or ""
-    agg = {}
+    agg, selesai = {}, {}
     for i in range(0, len(sns), 50):
         r = shopee_api("shop", "/api/v2/order/get_order_detail", shop_id, token, {
             "order_sn_list": ",".join(sns[i:i + 50]),
@@ -593,19 +667,104 @@ def tarik_order(shop_id, token, mulai, akhir):
             if not tgl:
                 continue
             per_produk = {}
+            gmv_order = 0.0
             for it in o.get("item_list") or []:
                 nama = (it.get("item_name") or f"item {it.get('item_id')}").strip()
-                qty = int(_num(it.get("model_quantity_purchased")))
+                # batal sebagian (cancelled_qty) tidak dihitung terjual
+                qty = max(0, int(_num(it.get("model_quantity_purchased"))) - int(_num(it.get("cancelled_qty"))))
+                if qty <= 0:
+                    continue
                 harga = _num(it.get("model_discounted_price")) or _num(it.get("model_original_price"))
-                d = per_produk.setdefault(nama, [0, 0.0])
-                d[0] += qty
-                d[1] += harga * qty
-            for nama, (qty, gmv) in per_produk.items():
-                a = agg.setdefault((tgl, nama), {"orders": 0, "units": 0, "gmv": 0.0})
+                h = hpp.cari(brand, it.get("item_name"), it.get("model_name"), it.get("item_sku"), it.get("model_sku"))
+                d = per_produk.setdefault(nama, {"units": 0, "gmv": 0.0, "hpp_total": 0.0, "hpp_missing_units": 0,
+                                                 "sku": (it.get("model_sku") or it.get("item_sku") or "").strip() or None})
+                d["units"] += qty
+                d["gmv"] += harga * qty
+                if h is None:
+                    d["hpp_missing_units"] += qty
+                else:
+                    d["hpp_total"] += h * qty
+                gmv_order += harga * qty
+            for nama, d in per_produk.items():
+                a = agg.setdefault((tgl, nama), {"orders": 0, "units": 0, "gmv": 0.0, "hpp_total": 0.0,
+                                                  "hpp_missing_units": 0, "sku": d["sku"]})
                 a["orders"] += 1
-                a["units"] += qty
-                a["gmv"] += gmv
-    return agg, len(sns)
+                for k in ("units", "gmv", "hpp_total", "hpp_missing_units"):
+                    a[k] += d[k]
+                a["sku"] = a["sku"] or d["sku"]
+            if o.get("order_status") == "COMPLETED" and gmv_order > 0:
+                selesai[o["order_sn"]] = (tgl, gmv_order)
+    return agg, selesai, len(sns)
+
+
+# ---------------------------------------------------------------- Shopee: potongan (fee) asli dari escrow
+
+ESCROW_MAKS_PER_TOKO = 200      # panggilan get_escrow_detail per toko per sync (sisanya di sync berikutnya)
+FEE_JENDELA_HARI = 45           # rasio potongan dihitung dari order selesai 45 hari terakhir
+FEE_MIN_SAMPEL = 5
+
+
+def _fee_default_pct():
+    try:
+        return max(0.0, min(60.0, float(os.environ.get("SHOPEE_FEE_DEFAULT_PCT", "20"))))
+    except ValueError:
+        return 20.0
+
+
+def simpan_escrow(db, shop_id, token, selesai):
+    """ambil rincian dana order COMPLETED yang belum tersimpan → ads.shopee_order_fee. → (baru, gagal)"""
+    if not selesai:
+        return 0, 0
+    tgl_min = min(t for t, _ in selesai.values())
+    sudah = {r["order_sn"] for r in db.rows(
+        "select order_sn from ads.shopee_order_fee where shop_id = $1 and order_date >= $2", shop_id, tgl_min)}
+    antre = sorted((sn for sn in selesai if sn not in sudah), key=lambda sn: selesai[sn][0], reverse=True)
+    baru = gagal = 0
+    for sn in antre[:ESCROW_MAKS_PER_TOKO]:
+        try:
+            r = shopee_api("shop", "/api/v2/payment/get_escrow_detail", shop_id, token, {"order_sn": sn}) or {}
+        except Gagal:
+            gagal += 1
+            if gagal >= 5:
+                break
+            continue
+        inc = r.get("order_income") or {}
+        if inc.get("escrow_amount") is None:
+            continue
+        angka = {k: v for k, v in inc.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        tgl, gmv = selesai[sn]
+        ongkir = _num(inc.get("actual_shipping_fee")) - _num(inc.get("shopee_shipping_rebate")) \
+            - _num(inc.get("buyer_paid_shipping_fee"))
+        db.rows("""
+            insert into ads.shopee_order_fee (order_sn, shop_id, order_date, gmv, escrow_amount, commission_fee,
+                                              service_fee, transaction_fee, shipping_net, raw, fetched_at)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, now())
+            on conflict (order_sn) do update set escrow_amount = excluded.escrow_amount, gmv = excluded.gmv,
+                commission_fee = excluded.commission_fee, service_fee = excluded.service_fee,
+                transaction_fee = excluded.transaction_fee, shipping_net = excluded.shipping_net,
+                raw = excluded.raw, fetched_at = now()
+        """, str(sn), shop_id, tgl, round(gmv, 2), _num(inc.get("escrow_amount")),
+                _num(inc.get("commission_fee")), _num(inc.get("service_fee")),
+                _num(inc.get("seller_transaction_fee")) or _num(inc.get("credit_card_transaction_fee")),
+                round(ongkir, 2), json.dumps(angka))
+        baru += 1
+    return baru, gagal
+
+
+def rasio_fee(db, shop_id):
+    """→ (rasio potongan 0–0.7, keterangan). rasio = 1 − Σ uang diterima (escrow) / Σ GMV order selesai"""
+    batas = dt.datetime.now(WIB).date() - dt.timedelta(days=FEE_JENDELA_HARI)
+    for q, p, label in (
+        ("where shop_id = $1 and order_date >= $2 and gmv > 0", (shop_id, batas), f"{FEE_JENDELA_HARI} hari"),
+        ("where shop_id = $1 and gmv > 0", (shop_id,), "semua data"),
+    ):
+        r = db.rows(f"select count(*)::int n, coalesce(sum(gmv),0) g, coalesce(sum(escrow_amount),0) e "
+                    f"from ads.shopee_order_fee {q}", *p)[0]
+        if int(r["n"]) >= FEE_MIN_SAMPEL and _num(r["g"]) > 0:
+            rasio = max(0.0, min(0.7, 1 - _num(r["e"]) / _num(r["g"])))
+            return rasio, f"potongan Shopee {rasio * 100:.1f}% dari {r['n']} order selesai ({label})"
+    d = _fee_default_pct()
+    return d / 100, f"potongan Shopee pakai perkiraan {d:.0f}% (data escrow belum cukup)"
 
 
 def _metrik_iklan(m):
@@ -706,7 +865,7 @@ def _token_aktif(db, env):
     return tok
 
 
-def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak):
+def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak, hpp=None):
     nama_toko = info.get("shop_name") or f"shop {shop_id}"
     toko = db.rows("select brand from ads.shopee_shops where shop_id = $1", shop_id)
     if toko and toko[0].get("brand"):
@@ -719,8 +878,18 @@ def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak):
     catatan = []
     if not info.get("shop"):
         raise Gagal("token app Order & Produk tidak aktif — hubungkan ulang toko ini")
-    orders, n_order = tarik_order(shop_id, info["shop"], mulai, akhir)
+    orders, selesai, n_order = tarik_order(shop_id, info["shop"], mulai, akhir, brand, hpp)
     catatan.append(f"{n_order} order")
+
+    # potongan Shopee asli dari rincian dana order selesai
+    try:
+        baru, gagal_esc = simpan_escrow(db, shop_id, info["shop"], selesai)
+        if baru or gagal_esc:
+            catatan.append(f"escrow +{baru}" + (f" ({gagal_esc} gagal)" if gagal_esc else ""))
+    except Gagal as e:
+        catatan.append(f"escrow tidak terbaca ({str(e)[:100]})")
+    fee, ket_fee = rasio_fee(db, shop_id)
+    catatan.append(ket_fee)
 
     per_toko, per_iklan = {}, {}
     if info.get("ads"):
@@ -738,13 +907,14 @@ def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak):
 
     def ambil(tgl, produk):
         return baris.setdefault((tgl, produk), {"orders": 0, "units": 0, "gmv": 0.0, "expense": 0.0, "ad_gmv": 0.0,
-                                               "ad_orders": 0, "impressions": 0, "clicks": 0})
+                                               "ad_orders": 0, "impressions": 0, "clicks": 0, "hpp_total": 0.0,
+                                               "hpp_missing_units": 0, "sku": None})
 
     for (tgl, produk), o in orders.items():
         b = ambil(tgl, produk)
-        b["orders"] += o["orders"]
-        b["units"] += o["units"]
-        b["gmv"] += o["gmv"]
+        for k in ("orders", "units", "gmv", "hpp_total", "hpp_missing_units"):
+            b[k] += o[k]
+        b["sku"] = b["sku"] or o.get("sku")
     iklan_per_tgl = {}
     for (tgl, ad_name), m in per_iklan.items():
         b = ambil(tgl, nama_produk.get(_norm(ad_name), ad_name))
@@ -762,25 +932,44 @@ def sync_satu_toko(db, shop_id, info, mulai, akhir, pajak):
                     b[k] += m[k]
 
     perintah = [("delete from public.shopee_daily where shop_id = $1 and date between $2 and $3", (shop_id, mulai, akhir))]
+    tot = {"gmv": 0.0, "spend": 0.0, "profit": 0.0}
+    hpp_hilang = {}
     for (tgl, produk), b in sorted(baris.items()):
         spend = round(b["expense"] * (1 + _pct_pada(pajak, tgl) / 100), 2)
+        gmv = round(b["gmv"], 2)
+        net = round(gmv * (1 - fee), 2)
+        profit = round(net - b["hpp_total"] - spend, 2)
+        tot["gmv"] += gmv
+        tot["spend"] += spend
+        tot["profit"] += profit
+        if b["hpp_missing_units"]:
+            hpp_hilang[produk] = hpp_hilang.get(produk, 0) + b["hpp_missing_units"]
         perintah.append(("""
-            insert into public.shopee_daily (date, shop_id, shop_name, brand, product, orders, units, gmv, spend, expense_raw,
-                                             ad_gmv, ad_orders, impressions, clicks, cpr, roas, updated_at)
-            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
-        """, (tgl, shop_id, nama_toko, brand, produk[:300], int(b["orders"]), int(b["units"]), round(b["gmv"], 2), spend,
+            insert into public.shopee_daily (date, shop_id, shop_name, brand, product, sku, orders, units, gmv, spend,
+                                             expense_raw, ad_gmv, ad_orders, impressions, clicks, cpr, roas,
+                                             net_revenue, hpp_total, hpp_missing_units, profit, poas, npm,
+                                             margin_per_order, fee_pct, updated_at)
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                    $18, $19, $20, $21, $22, $23, $24, $25, now())
+        """, (tgl, shop_id, nama_toko, brand, produk[:300], b["sku"], int(b["orders"]), int(b["units"]), gmv, spend,
               round(b["expense"], 2), round(b["ad_gmv"], 2), int(b["ad_orders"]), int(b["impressions"]), int(b["clicks"]),
               round(spend / b["orders"], 2) if b["orders"] and spend > 0 else None,
-              round(b["gmv"] / spend, 4) if spend > 0 else None)))
+              round(gmv / spend, 4) if spend > 0 else None,
+              net, round(b["hpp_total"], 2), int(b["hpp_missing_units"]), profit,
+              round(profit / spend, 4) if spend > 0 else None,
+              round(profit / gmv * 100, 4) if gmv > 0 else None,
+              round(profit / b["orders"], 2) if b["orders"] else None,
+              round(fee * 100, 2))))
+    if hpp_hilang:
+        top = sorted(hpp_hilang.items(), key=lambda x: -x[1])[:5]
+        catatan.append("HPP belum ketemu: " + ", ".join(f"{p[:40]} ({u} unit)" for p, u in top))
     perintah.append(("""update ads.shopee_shops set last_sync_at = now(), last_sync_ok = true, last_sync_note = $2,
                                shop_name = $3 where shop_id = $1""", (shop_id, "; ".join(catatan)[:500], nama_toko)))
     db.transaksi(perintah)
-    tot_gmv = sum(b["gmv"] for b in baris.values())
-    tot_spend = sum(b["expense"] for b in baris.values())
-    return brand, nama_toko, len(baris), tot_gmv, tot_spend, catatan
+    return brand, nama_toko, len(baris), tot, catatan
 
 
-def cmd_shopee_sync(db, hari=3):
+def cmd_shopee_sync(db, hari=14):
     env = shopee_env()
     # perbarui dulu token yang hampir habis (diam kalau tidak ada)
     try:
@@ -795,12 +984,19 @@ def cmd_shopee_sync(db, hari=3):
         print("HASIL: SEMUA OK")
         return
     pajak = _pajak_shopee(db)
+    hpp = muat_hpp(db)
     gagal = 0
     print(f"Sync Shopee {env}: {mulai} s/d {akhir} (WIB), {len(tok)} toko")
     for shop_id, info in sorted(tok.items()):
         try:
-            brand, nama, n, gmv, exp, cat = sync_satu_toko(db, shop_id, info, mulai, akhir, pajak)
-            print(f"OK    {nama} → {brand}: {n} baris, GMV {gmv:,.0f}, biaya iklan {exp:,.0f} ({'; '.join(cat)})")
+            brand, nama, n, t, cat = sync_satu_toko(db, shop_id, info, mulai, akhir, pajak, hpp)
+            roas = f"{t['gmv'] / t['spend']:.2f}" if t["spend"] else "-"
+            poas = f"{t['profit'] / t['spend']:.2f}" if t["spend"] else "-"
+            npm = f"{t['profit'] / t['gmv'] * 100:.1f}%" if t["gmv"] else "-"
+            print(f"OK    {nama} → {brand}: {n} baris | GMV {t['gmv']:,.0f} | spend {t['spend']:,.0f} | "
+                  f"profit {t['profit']:,.0f} | ROAS {roas} | POAS {poas} | NPM {npm}")
+            for c in cat:
+                print(f"      - {c}")
         except Gagal as e:
             gagal += 1
             pesan = str(e)[:300]
@@ -985,13 +1181,13 @@ def cmd_hapus_jadwal():
 # ---------------------------------------------------------------- main
 
 def _arg_hari(argv):
-    """--hari N (1–90), default 3"""
+    """--hari N (1–90), default 14"""
     if "--hari" in argv:
         i = argv.index("--hari")
         if i + 1 < len(argv) and argv[i + 1].isdigit():
             return max(1, min(90, int(argv[i + 1])))
         raise Gagal("pakai: shopee-sync --hari N (1–90)")
-    return 3
+    return 14
 
 
 def main(argv):

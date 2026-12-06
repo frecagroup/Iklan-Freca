@@ -1,7 +1,7 @@
 ---
 name: iklan-freca
 description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal, token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
-version: 1.3.0
+version: 1.4.0
 ---
 
 # iklan-freca — database dashboard iklan + token Shopee
@@ -73,7 +73,7 @@ Setelah Fahmi menghubungkan toko: jalankan `shopee-status` dan laporkan daftar t
 | `shopee-status` | daftar toko terhubung, status, masa berlaku (tanpa token) | daftar / "Belum ada toko" |
 | `shopee-refresh` | perbarui token yang habis dalam 90 menit | `HASIL: SEMUA OK` |
 | `shopee-refresh --semua` | perbarui semua token (mis. setelah Mac Mini mati lama) | `HASIL: SEMUA OK` |
-| `shopee-sync` | tarik order + iklan Shopee semua toko (3 hari terakhir) ke `public.shopee_daily` | `HASIL: SEMUA OK` |
+| `shopee-sync` | tarik order + iklan + HPP + potongan Shopee semua toko (14 hari terakhir) ke `public.shopee_daily`, termasuk profit/POAS/NPM | `HASIL: SEMUA OK` |
 | `shopee-sync --hari N` | sama, N hari terakhir (maks 90) — untuk isi ulang | `HASIL: SEMUA OK` |
 | `shopee-probe` | bentuk respons API Shopee (tanpa nilai/token), untuk debug | daftar kunci JSON |
 | `shopee-cek-profit` | HPP master, varian Shopee terjual, rincian biaya (escrow) contoh order | tabel + angka biaya |
@@ -99,7 +99,7 @@ Catatan isi data:
 - Spend = biaya iklan Shopee × (1 + pajak Shopee dari Pengaturan → Pajak Spend → Shopee PPN).
 - Biaya iklan dipetakan ke produk lewat nama iklan = nama produk. Nama iklan yang tidak cocok tampil sebagai produk sendiri;
   sisa biaya iklan toko yang tidak masuk kampanye produk → "(Iklan Shopee lainnya)".
-- Profit Shopee belum dihitung (kolom profit kosong) — tahap berikutnya.
+- Profit Shopee: lihat Update v1.4.
 
 ## Update v1.3 — bahan hitung profit Shopee (hanya membaca, tidak mengubah data)
 
@@ -107,6 +107,32 @@ Catatan isi data:
 2. `shopee-cek-profit` → tampilkan: HPP master per brand toko, varian Shopee yang terjual 14 hari terakhir (nama, varian, SKU,
    qty), dan rincian biaya (escrow) 3 order selesai. Tidak ada token / nama pembeli yang dicetak.
 3. Kirim output langkah 2 **utuh** ke Fahmi (untuk Claude). Jadwal sync & refresh tidak diubah.
+
+## Update v1.4 — profit Shopee (HPP + potongan Shopee asli) → Profit, POAS, NPM
+
+Migration baru `0003_shopee_profit.sql` (idempoten): kolom `net_revenue`, `hpp_total`, `hpp_missing_units`, `sku` di
+`public.shopee_daily` + tabel `ads.shopee_order_fee` (rincian dana per pesanan selesai, tertutup untuk web).
+
+1. Timpa skill dengan zip v1.4 di **SEMUA** lokasi skill iklan-freca (`/opt/data/.hermes/skills/iklan-freca` dan salinan
+   `/opt/data/home/.hermes/skills/iklan-freca`). Folder `.venv` dipertahankan.
+2. `migrate` → harus berakhir `HASIL: SEMUA OK` (sekarang **13** baris OK; 2 baru: kolom profit Shopee & `ads.shopee_order_fee`).
+3. `shopee-sync --hari 30` → per toko: `OK … | GMV … | spend … | profit … | ROAS … | POAS … | NPM …` lalu baris catatan
+   (`escrow +N`, `potongan Shopee X% dari N order selesai`, `HPP belum ketemu: …` bila ada). Akhir `HASIL: SEMUA OK`.
+   Wajar agak lama (ambil rincian dana maks 200 pesanan per toko). Kalau catatannya `pakai perkiraan 20%`, jalankan sekali lagi.
+4. Jadwal `shopee-sync` tiap 30 menit **tidak perlu diubah** — default sekarang 14 hari terakhir (supaya pesanan yang batal / retur
+   belakangan ikut terkoreksi) dan otomatis ambil rincian dana pesanan selesai yang baru.
+5. Laporan ke Fahmi: hasil langkah 2–3 **utuh** (termasuk baris `HPP belum ketemu`), tanpa token.
+
+Cara hitung:
+- **HPP** dari master HPP (`public.ads_hpp_current`, sama dengan Pengaturan → HPP): SKU penjual Shopee (item_sku / model_sku) =
+  kolom **varian** di master (dalam brand toko). Kalau tidak ada: nama varian Shopee, lalu awalan nama produk. Baris master
+  bercatatan DRAFT / nonaktif diabaikan bila ada baris lain. Unit tanpa HPP dicatat di `hpp_missing_units` (⚠ di dashboard).
+- Qty bersih = qty dibeli − `cancelled_qty` (batal sebagian tidak dihitung).
+- **Potongan Shopee** per toko = 1 − Σ uang diterima (escrow_amount) ÷ Σ GMV pesanan SELESAI 45 hari terakhir — sudah termasuk
+  admin, layanan (Gratis Ongkir XTRA / Promo XTRA), biaya transaksi, voucher toko, ongkir yang ditanggung toko. Belum ada data
+  (< 5 pesanan selesai) → perkiraan 20% (bisa diubah: `SHOPEE_FEE_DEFAULT_PCT=…` di file kredensial).
+- `net_revenue` = GMV × (1 − potongan); **profit** = net_revenue − HPP − spend; **POAS** = profit ÷ spend; **NPM** = profit ÷ GMV × 100;
+  `margin_per_order` = profit ÷ order. Baris "(Iklan Shopee lainnya)" profit = −spend.
 
 ## Ganti ke Live (setelah Go-Live disetujui Shopee)
 
@@ -137,3 +163,6 @@ Token sandbox lama tetap tersimpan tapi tidak di-refresh lagi (refresh hanya unt
 | `token app Order & Produk tidak aktif` (shopee-sync) | token toko kedaluwarsa / belum dihubungkan | minta Fahmi **Hubungkan toko** ulang untuk app Order & Produk |
 | `rincian iklan per produk tidak tersedia` | API kampanye iklan menolak | bukan gagal: spend tetap dicatat per toko sebagai "(Iklan Shopee lainnya)". Kirim pesannya ke Fahmi |
 | `/api/v2/...: error_permission` / `error_auth` | app belum punya izin API itu / token salah app | kirim pesan persis ke Fahmi |
+| `escrow tidak terbaca (...)` | API rincian dana menolak | bukan gagal: profit tetap dihitung pakai potongan dari data lama / perkiraan 20%. Kirim pesannya ke Fahmi |
+| `HPP belum ketemu: …` | SKU penjual Shopee tidak ada di kolom varian master HPP | bukan gagal: lapor daftar produknya ke Fahmi supaya HPP-nya diisi di Pengaturan → HPP |
+| `HPP master tidak terbaca` | view `public.ads_hpp_current` tidak ada / error | lapor Fahmi; profit dihitung tanpa HPP (terlalu tinggi) |
