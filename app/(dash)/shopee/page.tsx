@@ -7,6 +7,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   Info,
   Megaphone,
@@ -140,7 +142,7 @@ export default function ShopeePage() {
             </button>
           )}
         </div>
-        {data ? <ProductTable items={data.products} showShop={shop === null && data.shops.length > 1} /> : <div className="h-60 animate-pulse rounded-xl border border-border bg-card" />}
+        {data ? <ProductTable key={shop ?? 'all'} items={data.products} showShop={shop === null && data.shops.length > 1} /> : <div className="h-60 animate-pulse rounded-xl border border-border bg-card" />}
       </section>
 
       <section className="space-y-3">
@@ -215,8 +217,12 @@ function cell(key: Exclude<Key, 'product'>, t: ShopeeTotals): string {
   }
 }
 
+const PAGE_SIZES = [10, 25, 50, 100] as const
+
 function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: boolean }) {
   const [sort, setSort] = useState<{ key: Key; dir: 'asc' | 'desc' }>({ key: 'gmv', dir: 'desc' })
+  const [pageSize, setPageSize] = useState<number>(10)
+  const [page, setPage] = useState(0)
   const sorted = useMemo(() => {
     const m = sort.dir === 'asc' ? 1 : -1
     return [...items].sort((a, b) => {
@@ -248,8 +254,17 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
     t.cpr = t.orders > 0 && t.spend > 0 ? t.spend / t.orders : null
     return t
   }, [items])
-  const toggle = (key: Key) =>
+  const toggle = (key: Key) => {
+    setPage(0) // urutan berubah → kembali ke halaman 1
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'product' ? 'asc' : 'desc' }))
+  }
+
+  // data berganti (periode / toko) → halaman dipotong ke yang masih ada
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize))
+  const cur = Math.min(page, pages - 1)
+  const shown = sorted.slice(cur * pageSize, cur * pageSize + pageSize)
+  const from = sorted.length === 0 ? 0 : cur * pageSize + 1
+  const to = Math.min(sorted.length, (cur + 1) * pageSize)
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -287,7 +302,7 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
                 </td>
               </tr>
             )}
-            {sorted.map((p) => (
+            {shown.map((p) => (
               <tr key={p.key} className="border-b border-border/70 last:border-0">
                 <td className="sticky-col max-w-[200px] bg-card px-3 py-2.5 align-top sm:max-w-[320px]">
                   <p className="truncate font-medium text-foreground" title={p.product}>
@@ -317,6 +332,51 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
           )}
         </table>
       </div>
+      {sorted.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-3 py-2.5 text-xs text-muted-foreground">
+          <label className="flex items-center gap-1.5">
+            Baris per halaman
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value))
+                setPage(0)
+              }}
+              className="rounded-md border border-border bg-card px-1.5 py-1 text-xs text-foreground"
+            >
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="tabular-nums">
+            {from}–{to} dari {sorted.length} produk
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              onClick={() => setPage(Math.max(0, cur - 1))}
+              disabled={cur === 0}
+              aria-label="Halaman sebelumnya"
+              className="grid h-8 w-8 place-items-center rounded-md border border-border text-foreground hover:bg-muted disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[4.5rem] text-center tabular-nums">
+              {cur + 1} / {pages}
+            </span>
+            <button
+              onClick={() => setPage(Math.min(pages - 1, cur + 1))}
+              disabled={cur >= pages - 1}
+              aria-label="Halaman berikutnya"
+              className="grid h-8 w-8 place-items-center rounded-md border border-border text-foreground hover:bg-muted disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

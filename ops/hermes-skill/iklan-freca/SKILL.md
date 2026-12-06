@@ -1,7 +1,7 @@
 ---
 name: iklan-freca
 description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal, token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # iklan-freca — database dashboard iklan + token Shopee
@@ -76,6 +76,7 @@ Setelah Fahmi menghubungkan toko: jalankan `shopee-status` dan laporkan daftar t
 | `shopee-sync` | tarik order + iklan Shopee semua toko (3 hari terakhir) ke `public.shopee_daily` | `HASIL: SEMUA OK` |
 | `shopee-sync --hari N` | sama, N hari terakhir (maks 90) — untuk isi ulang | `HASIL: SEMUA OK` |
 | `shopee-probe` | bentuk respons API Shopee (tanpa nilai/token), untuk debug | daftar kunci JSON |
+| `shopee-cek-profit` | HPP master, varian Shopee terjual, rincian biaya (escrow) contoh order | tabel + angka biaya |
 | `pasang-jadwal` / `hapus-jadwal` | pasang / hapus crontab refresh tiap jam | `HASIL: SEMUA OK` |
 
 Log jadwal: `~/.hermes/logs/iklan-freca-shopee.log`.
@@ -99,6 +100,13 @@ Catatan isi data:
 - Biaya iklan dipetakan ke produk lewat nama iklan = nama produk. Nama iklan yang tidak cocok tampil sebagai produk sendiri;
   sisa biaya iklan toko yang tidak masuk kampanye produk → "(Iklan Shopee lainnya)".
 - Profit Shopee belum dihitung (kolom profit kosong) — tahap berikutnya.
+
+## Update v1.3 — bahan hitung profit Shopee (hanya membaca, tidak mengubah data)
+
+1. Timpa skill dengan zip v1.3 (di SEMUA lokasi skill iklan-freca; `.venv` dipertahankan).
+2. `shopee-cek-profit` → tampilkan: HPP master per brand toko, varian Shopee yang terjual 14 hari terakhir (nama, varian, SKU,
+   qty), dan rincian biaya (escrow) 3 order selesai. Tidak ada token / nama pembeli yang dicetak.
+3. Kirim output langkah 2 **utuh** ke Fahmi (untuk Claude). Jadwal sync & refresh tidak diubah.
 
 ## Ganti ke Live (setelah Go-Live disetujui Shopee)
 

@@ -19,6 +19,7 @@ Perintah:
   shopee-refresh    perbarui access token yang habis dalam 90 menit (--semua: semua token)
   shopee-sync       tarik order + iklan Shopee semua toko ke public.shopee_daily (default 3 hari; --hari N, maks 90)
   shopee-probe      tampilkan BENTUK respons API Shopee (tanpa nilai/token) untuk debug
+  shopee-cek-profit bahan profit: HPP master, varian Shopee terjual 14 hari, rincian biaya (escrow) 3 order selesai
   pasang-jadwal     pasang crontab: shopee-refresh tiap jam (menit 17)
   hapus-jadwal      hapus crontab shopee-refresh
 """
@@ -862,6 +863,93 @@ def cmd_shopee_probe(db):
             print(f"\n{path}: GAGAL {e}")
 
 
+def cmd_shopee_cek_profit(db, hari=14):
+    """Bahan desain profit Shopee: HPP master, varian Shopee yang terjual, dan rincian biaya (escrow) beberapa order selesai.
+    Tidak mencetak token / data pembeli."""
+    tok = _token_aktif(db, shopee_env())
+    if not tok:
+        print("Tidak ada toko dengan token aktif.")
+        return
+    akhir = dt.datetime.now(WIB).date()
+    mulai = akhir - dt.timedelta(days=hari - 1)
+    for shop_id, info in sorted(tok.items()):
+        nama_toko = info.get("shop_name") or shop_id
+        brand_r = db.rows("select brand from ads.shopee_shops where shop_id = $1", shop_id)
+        brand = brand_r[0]["brand"] if brand_r else tebak_brand(info.get("shop_name"))
+        print(f"\n==================== {nama_toko} (shop_id {shop_id}) → brand {brand}")
+
+        # 1) HPP master untuk brand ini
+        try:
+            hpp = db.rows("""select sku_id, product_id, product_name, variant, harga_jual, hpp, catatan
+                             from public.ads_hpp_current where brand = $1 order by product_name, variant""", brand)
+        except Gagal as e:
+            hpp = []
+            print(f"HPP master tidak terbaca: {e}")
+        print(f"\n--- HPP master brand {brand}: {len(hpp)} SKU")
+        print("sku_id | product_id | produk | varian | harga_jual | hpp | catatan")
+        for r in hpp:
+            print(" | ".join(str(r.get(k) if r.get(k) is not None else "") for k in
+                             ("sku_id", "product_id", "product_name", "variant", "harga_jual", "hpp", "catatan")))
+
+        if not info.get("shop"):
+            print("token Order & Produk tidak aktif — lewati")
+            continue
+
+        # 2) varian Shopee yang terjual
+        sns, selesai = [], []
+        t_from = int(dt.datetime.combine(mulai, dt.time.min, WIB).timestamp())
+        t_to = int(time.time())
+        cursor = ""
+        for _ in range(200):
+            r = shopee_api("shop", "/api/v2/order/get_order_list", shop_id, info["shop"], {
+                "time_range_field": "create_time", "time_from": t_from, "time_to": t_to,
+                "page_size": 100, "cursor": cursor, "response_optional_fields": "order_status"}) or {}
+            for o in r.get("order_list") or []:
+                if o.get("order_sn"):
+                    sns.append(o["order_sn"])
+                    if o.get("order_status") == "COMPLETED":
+                        selesai.append(o["order_sn"])
+            if not r.get("more"):
+                break
+            cursor = r.get("next_cursor") or ""
+        varian, status = {}, {}
+        for i in range(0, len(sns), 50):
+            r = shopee_api("shop", "/api/v2/order/get_order_detail", shop_id, info["shop"], {
+                "order_sn_list": ",".join(sns[i:i + 50]),
+                "response_optional_fields": "item_list,order_status,cod"}) or {}
+            for o in r.get("order_list") or []:
+                st = o.get("order_status")
+                status[st] = status.get(st, 0) + 1
+                for it in o.get("item_list") or []:
+                    k = (it.get("item_id"), it.get("item_name"), it.get("model_id"), it.get("model_name"),
+                         it.get("item_sku"), it.get("model_sku"))
+                    v = varian.setdefault(k, [0, 0.0, 0])
+                    q = int(_num(it.get("model_quantity_purchased")))
+                    v[0] += q
+                    v[1] += _num(it.get("model_discounted_price")) * q
+                    v[2] += int(_num(it.get("cancelled_qty")))
+        print(f"\n--- Status {len(sns)} order {hari} hari terakhir: " + ", ".join(f"{k} {v}" for k, v in sorted(status.items(), key=lambda x: -x[1])))
+        print(f"\n--- Varian Shopee terjual ({len(varian)}):")
+        print("item_id | item_name | model_id | model_name | item_sku | model_sku | qty | gmv | cancelled_qty")
+        for k, v in sorted(varian.items(), key=lambda x: -x[1][1]):
+            print(" | ".join(str(x if x is not None else "") for x in k) + f" | {v[0]} | {v[1]:.0f} | {v[2]}")
+
+        # 3) rincian biaya (escrow) 3 order selesai
+        print(f"\n--- Escrow (rincian dana) contoh order COMPLETED: {len(selesai)} order selesai")
+        for sn in selesai[:3]:
+            try:
+                r = shopee_api("shop", "/api/v2/payment/get_escrow_detail", shop_id, info["shop"], {"order_sn": sn}) or {}
+                inc = r.get("order_income") or {}
+                angka = {k: v for k, v in inc.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+                print(f"\norder …{str(sn)[-4:]}: order_income angka = {json.dumps(angka, ensure_ascii=False)}")
+                lain = {k: _bentuk(v) for k, v in inc.items() if k not in angka}
+                if lain:
+                    print(f"  kolom lain order_income = {json.dumps(lain, ensure_ascii=False)}")
+                print(f"  kunci tingkat atas = {sorted(r.keys())}")
+            except Gagal as e:
+                print(f"order …{str(sn)[-4:]}: GAGAL {e}")
+
+
 # ---------------------------------------------------------------- jadwal (crontab)
 
 def _crontab_baca():
@@ -927,6 +1015,7 @@ def main(argv):
             "shopee-refresh": lambda: cmd_shopee_refresh(db, semua="--semua" in argv[2:]),
             "shopee-sync": lambda: cmd_shopee_sync(db, hari=_arg_hari(argv)),
             "shopee-probe": lambda: cmd_shopee_probe(db),
+            "shopee-cek-profit": lambda: cmd_shopee_cek_profit(db),
         }
         if cmd not in perintah:
             print(f"Perintah tidak dikenal: {cmd}\n{__doc__}")
