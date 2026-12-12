@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { History as HistoryIcon, ListChecks, Megaphone } from 'lucide-react'
 import { BrandTabs } from '@/components/brand-tabs'
+import { PeriodFilter } from '@/components/period-filter'
 import { PillTabs } from '@/components/form'
 import { CampaignList } from '@/components/campaign/campaign-list'
 import { Rules } from '@/components/campaign/rules'
@@ -40,6 +41,14 @@ export default function CampaignPage() {
       </div>
       {!canEdit && ed.data === false && (
         <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Mode lihat saja — membuat & mengubah campaign hanya untuk admin iklan.</p>
+      )}
+      {tab === 'campaign' && (
+        <>
+          <PeriodFilter />
+          <p className="text-xs text-muted-foreground">
+            Metrik di kartu = produk campaign itu pada periode terpilih (angka sama dengan Detail Brand). Ketuk kartu untuk melihat produk & video.
+          </p>
+        </>
       )}
       {tab === 'campaign' ? (
         <CampaignList key={brand} brand={brand} canEdit={canEdit} />

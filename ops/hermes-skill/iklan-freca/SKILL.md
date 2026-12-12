@@ -1,7 +1,7 @@
 ---
 name: iklan-freca
 description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal (termasuk tabel campaign & saldo TikTok), token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
-version: 1.5.0
+version: 1.6.0
 ---
 
 # iklan-freca — database dashboard iklan + token Shopee
@@ -151,6 +151,15 @@ Token TikTok TIDAK disimpan di database.
 
 Kalau baris `eksekutor server (role ads_writer)…` GAGAL dengan catatan "role ads_writer TIDAK ADA": lapor Fahmi (role itu
 dipakai sync TikTok grokbot — kalau hilang berarti database salah / berubah).
+
+## Update v1.6 — nama produk dashboard di katalog TikTok (metrik per campaign + gambar produk)
+
+Migration baru `0005_tt_product_group.sql` (idempoten): kolom `ads.tt_products.product_group` + fungsi `ads.tt_product_list`
+ikut mengembalikan kolom itu. File `0004` juga diperbarui supaya tetap aman dijalankan ulang (drop fungsi dulu).
+
+1. Timpa skill dengan zip v1.6 di **SEMUA** lokasi skill iklan-freca. Folder `.venv` dipertahankan.
+2. `migrate` → harus berakhir `HASIL: SEMUA OK` (sekarang **17** baris OK; 1 baru: kolom `ads.tt_products.product_group`).
+3. Laporan ke Fahmi: hasil langkah 2 **utuh** (17 baris).
 
 ## Ganti ke Live (setelah Go-Live disetujui Shopee)
 

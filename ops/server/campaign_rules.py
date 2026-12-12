@@ -352,10 +352,43 @@ def sync_accounts(conn):
     return n
 
 
+def _has_group_col(conn):
+    return bool(q(conn, """select 1 from information_schema.columns where table_schema='ads' and table_name='tt_products'
+                           and column_name='product_group'"""))
+
+
+def _first_image(p):
+    for key in ('main_images', 'images'):
+        for img in p.get(key) or []:
+            for k in ('urls', 'thumb_urls'):
+                if img.get(k):
+                    return img[k][0]
+            if img.get('url'):
+                return img['url']
+    return None
+
+
+IMG_PER_SYNC = 40   # gambar produk diambil bertahap (detail produk 1 panggilan per produk)
+
+
+def _image_stale(url):
+    """kosong, atau URL bertanda tangan (x-expires=…) yang habis dalam < 1 hari"""
+    if not url:
+        return True
+    m = re.search(r'[?&]x-expires=(\d{9,11})', url)
+    return bool(m) and int(m.group(1)) < time.time() + 86400
+
+
 def sync_products(conn):
     tot = 0
+    has_group = _has_group_col(conn)
     for B in R.BRANDS:
         pre = B['prefix']
+        group_of = {}
+        for g in B.get('groups') or []:
+            name, ids = g[0], g[1]
+            for i in ids:
+                group_of[str(i)] = name
         seen, token = [], None
         for _ in range(30):
             params = {'page_size': 100}
@@ -368,23 +401,37 @@ def sync_products(conn):
             d = r.get('data') or {}
             for p in d.get('products') or []:
                 price = None
-                for s in p.get('skus') or []:
-                    pr = (s.get('price') or {}).get('sale_price') or (s.get('price') or {}).get('tax_exclusive_price')
+                for sk in p.get('skus') or []:
+                    pr = (sk.get('price') or {}).get('sale_price') or (sk.get('price') or {}).get('tax_exclusive_price')
                     if pr:
                         price = pr if price is None else min(price, pr, key=lambda x: float(x))
+                pid = str(p['id'])
                 q(conn, """insert into ads.tt_products as t (brand, item_group_id, title, status, image_url, price, updated_at)
                            values (%s,%s,%s,%s,%s,%s,now())
                            on conflict (brand, item_group_id) do update set title=excluded.title, status=excluded.status,
                              image_url=coalesce(excluded.image_url, t.image_url), price=excluded.price, updated_at=now()""",
-                  B['brand'], str(p['id']), p.get('title'), p.get('status'),
-                  ((p.get('main_images') or [{}])[0].get('urls') or [None])[0] if p.get('main_images') else None, price)
-                seen.append(str(p['id']))
+                  B['brand'], pid, p.get('title'), p.get('status'), _first_image(p), price)
+                seen.append(pid)
             token = d.get('next_page_token')
             if not token:
                 break
         if seen:
             q(conn, "update ads.tt_products set status='TIDAK AKTIF' where brand=%s and not (item_group_id = any(%s))",
               B['brand'], seen)
+        if has_group:
+            for pid, name in group_of.items():
+                q(conn, "update ads.tt_products set product_group=%s where brand=%s and item_group_id=%s and product_group is distinct from %s",
+                  name, B['brand'], pid, name)
+        # gambar: ambil dari detail produk untuk yang belum punya
+        need = [x for x in q(conn, """select item_group_id, image_url from ads.tt_products where brand=%s
+                                      and status <> 'TIDAK AKTIF'""", B['brand']) if _image_stale(x['image_url'])]
+        for row in need[:IMG_PER_SYNC]:
+            st, r = shop_call(pre, 'GET', f"/product/202309/products/{row['item_group_id']}", {})
+            if isinstance(r, dict) and r.get('code') == 0:
+                img = _first_image(r.get('data') or {})
+                if img:
+                    q(conn, "update ads.tt_products set image_url=%s where brand=%s and item_group_id=%s",
+                      img, B['brand'], row['item_group_id'])
         tot += len(seen)
     return tot
 

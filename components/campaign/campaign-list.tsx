@@ -1,19 +1,26 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, Pencil, Plus, Power, RefreshCw } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { AlertTriangle, CalendarClock, ChevronDown, Pencil, Plus, Power, RefreshCw } from 'lucide-react'
 import { Badge, Button, Modal } from '@/components/ui'
 import { RupiahInput } from '@/components/form'
 import { useToast } from '@/components/toast'
-import { errorMessage, useQuery } from '@/lib/data'
-import { decimal, integer, rupiah, tanggal, todayWIB } from '@/lib/format'
+import { errorMessage, useAdsRows, useDashboard, useQuery } from '@/lib/data'
+import { groupByProduct, sumRows, type AdsRow, type ProductTotals, type Totals } from '@/lib/metrics'
+import { fetchCprTargets } from '@/lib/creative'
+import { ProductTable, ProductThumb } from '@/components/product-table'
+import { CreativePanel } from '@/components/creative-panel'
+import { decimal, integer, percent, rupiah, tanggal, todayWIB } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { updateTimeLabel } from '@/components/update-status'
 import {
   campaignAction,
   emptyConfig,
   fetchCampaigns,
+  fetchCatalog,
   fetchOptions,
+  groupOf,
+  imagesByProduct,
   isOldDated,
   utcStr,
   validateConfig,
@@ -47,6 +54,38 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
 
   const q = useQuery(`campaigns|${brand}|${ver}`, () => fetchCampaigns(brand), { keepPrevious: true })
   const all = useMemo(() => q.data?.campaigns ?? [], [q.data])
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  // metrik per campaign = produk di campaign itu pada periode terpilih (angka sama dengan Detail Brand)
+  const { range } = useDashboard()
+  const ads = useAdsRows(range, brand)
+  const catalog = useQuery(`catalog|${brand}`, () => fetchCatalog(brand), { keepPrevious: true })
+  const groupMap = useMemo(() => groupOf(catalog.data ?? []), [catalog.data])
+  const images = useMemo(() => imagesByProduct(catalog.data ?? []), [catalog.data])
+  const allProducts = useMemo(() => [...new Set((ads.rows ?? []).map((r) => r.product))], [ads.rows])
+  const productsOf = useCallback(
+    (c: Campaign): string[] =>
+      c.product_specific_type === 'ALL' ? allProducts : [...new Set(c.item_group_ids.map((id) => groupMap[id]).filter((x): x is string => !!x))],
+    [allProducts, groupMap],
+  )
+
+  // detail creative (sama dengan tab Brand)
+  const [targetVer, setTargetVer] = useState(0)
+  const targets = useQuery(`cpr-target|${brand}|${targetVer}`, () => fetchCprTargets(brand), { keepPrevious: true })
+  const onTargetSaved = useCallback(() => setTargetVer((v) => v + 1), [])
+  const renderDetail = useCallback(
+    (p: ProductTotals) => (
+      <CreativePanel
+        brand={brand}
+        product={p.product}
+        target={targets.data?.[p.product] ?? null}
+        canEdit={canEdit}
+        onTargetSaved={onTargetSaved}
+        targetVersion={targetVer}
+      />
+    ),
+    [brand, targets.data, canEdit, onTargetSaved, targetVer],
+  )
   const rows = filter === 'aktif' ? all.filter((c) => c.operation_status === 'ENABLE') : all.slice(0, 60)
   const activeCount = all.filter((c) => c.operation_status === 'ENABLE').length
 
@@ -133,51 +172,105 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
           {rows.map((c) => {
             const on = c.operation_status === 'ENABLE'
             const old = on && isOldDated(c.campaign_name)
+            const products = productsOf(c)
+            const rowsC: AdsRow[] = (ads.rows ?? []).filter((r) => products.includes(r.product))
+            const t = sumRows(rowsC)
+            const isOpen = openId === c.campaign_id
+            const unmapped = c.product_specific_type !== 'ALL' && c.item_group_ids.length > 0 && products.length === 0
             return (
-              <div key={c.campaign_id} className="rounded-xl border border-border bg-card p-3.5 shadow-sm">
-                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="min-w-0 break-words text-sm font-semibold text-foreground">{c.campaign_name}</p>
-                      {statusBadge(c)}
-                      {old && <Badge tone="warning">tanggal lama</Badge>}
+              <div key={c.campaign_id} className={cn('overflow-hidden rounded-xl border bg-card shadow-sm', isOpen ? 'border-primary/50' : 'border-border')}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setOpenId(isOpen ? null : c.campaign_id)}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setOpenId(isOpen ? null : c.campaign_id)}
+                  className="cursor-pointer p-3.5 hover:bg-muted/30"
+                  aria-expanded={isOpen}
+                >
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ChevronDown className={cn('h-4 w-4 flex-shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180 text-primary')} />
+                        <p className="min-w-0 break-words text-sm font-semibold text-foreground">{c.campaign_name}</p>
+                        {statusBadge(c)}
+                        {old && <Badge tone="warning">tanggal lama</Badge>}
+                      </div>
+                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                        <span>Dibuat {createdLabel(c)}</span>
+                        {c.detail && (
+                          <>
+                            <span>Budget {rupiah(c.budget)}/hari</span>
+                            <span>Target ROI {c.roas_bid == null ? '—' : decimal(c.roas_bid, 2)}</span>
+                          </>
+                        )}
+                        <span className="tabular-nums">ID {c.campaign_id}</span>
+                      </p>
                     </div>
-                    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                      <span>Dibuat {createdLabel(c)}</span>
-                      {c.detail && (
-                        <>
-                          <span>Budget {rupiah(c.budget)}/hari</span>
-                          <span>Target ROI {c.roas_bid == null ? '—' : decimal(c.roas_bid, 2)}</span>
-                          <span>{c.product_specific_type === 'ALL' ? 'Semua produk' : `${integer(c.item_group_ids.length)} produk`}</span>
-                        </>
-                      )}
-                      <span className="tabular-nums">ID {c.campaign_id}</span>
-                    </p>
+                    {canEdit && (
+                      <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {c.detail && (
+                          <>
+                            <Button variant="outline" size="sm" onClick={() => setEditing(c)} disabled={busy !== null}>
+                              <Pencil /> Ubah
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => startCreate(c)} disabled={busy !== null} title="Buat campaign baru dengan setelan ini">
+                              <CalendarClock /> Duplikat
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          variant={on ? 'destructive' : 'primary'}
+                          size="sm"
+                          loading={busy === c.campaign_id}
+                          disabled={busy !== null && busy !== c.campaign_id}
+                          onClick={() => setConfirm({ c, to: on ? 'disable' : 'enable' })}
+                        >
+                          <Power /> {on ? 'Matikan' : 'Nyalakan'}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  {canEdit && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {c.detail && (
-                        <>
-                          <Button variant="outline" size="sm" onClick={() => setEditing(c)} disabled={busy !== null}>
-                            <Pencil /> Ubah
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => startCreate(c)} disabled={busy !== null} title="Buat campaign baru dengan setelan ini">
-                            <CalendarClock /> Duplikat
-                          </Button>
-                        </>
+
+                  {/* produk */}
+                  {c.detail && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {c.product_specific_type === 'ALL' ? (
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Semua produk</span>
+                      ) : products.length ? (
+                        products.map((p) => (
+                          <span key={p} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background py-0.5 pl-0.5 pr-2 text-xs text-foreground">
+                            <ProductThumb src={images[p]} className="h-6 w-6 rounded" />
+                            <span className="truncate">{p}</span>
+                          </span>
+                        ))
+                      ) : (
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{integer(c.item_group_ids.length)} produk</span>
                       )}
-                      <Button
-                        variant={on ? 'destructive' : 'primary'}
-                        size="sm"
-                        loading={busy === c.campaign_id}
-                        disabled={busy !== null && busy !== c.campaign_id}
-                        onClick={() => setConfirm({ c, to: on ? 'disable' : 'enable' })}
-                      >
-                        <Power /> {on ? 'Matikan' : 'Nyalakan'}
-                      </Button>
                     </div>
                   )}
+
+                  {/* metrik */}
+                  <CampaignMetrics t={t} loading={ads.loading && !ads.rows} empty={unmapped} />
                 </div>
+
+                {isOpen && (
+                  <div className="border-t border-border bg-muted/30 p-2.5 sm:p-3">
+                    {products.length === 0 ? (
+                      <p className="px-1 py-4 text-center text-sm text-muted-foreground">
+                        {unmapped ? 'Produk campaign ini belum dikenali di katalog (tunggu sync server ±15 menit).' : 'Belum ada data produk di periode ini.'}
+                      </p>
+                    ) : (
+                      <ProductTable
+                        items={withZero(groupByProduct(rowsC), products, brand)}
+                        summary={t}
+                        renderDetail={renderDetail}
+                        images={images}
+                        defaultOpen={products.length === 1 ? [`${brand}|${products[0]}`] : undefined}
+                      />
+                    )}
+                    <p className="mt-2 px-1 text-xs text-muted-foreground">Ketuk produk untuk melihat & on/off video (termasuk video affiliate).</p>
+                  </div>
+                )}
               </div>
             )
           })}
@@ -381,5 +474,40 @@ function EditModal({ brand, c, onClose, onDone }: { brand: string; c: Campaign; 
         <p className="text-xs text-muted-foreground">Dibuat {c.create_time ? tanggal(todayWIB(utcStr(c.create_time) ?? new Date())) : '—'}</p>
       </div>
     </Modal>
+  )
+}
+
+/** produk campaign yang belum punya data di periode tetap ditampilkan (angka 0) */
+function withZero(items: ProductTotals[], products: string[], brand: string): ProductTotals[] {
+  const have = new Set(items.map((i) => i.product))
+  const zero = sumRows([])
+  return [...items, ...products.filter((p) => !have.has(p)).map((p) => ({ ...zero, product: p, brand }))]
+}
+
+function CampaignMetrics({ t, loading, empty }: { t: Totals; loading: boolean; empty: boolean }) {
+  const items: Array<[string, string, string?]> = [
+    ['GMV', rupiah(t.gmv)],
+    ['Spend', rupiah(t.spend)],
+    ['ROAS', decimal(t.roas)],
+    ['Profit', rupiah(t.profit), t.profit < 0 ? 'text-destructive' : ''],
+    ['POAS', decimal(t.poas), t.poas !== null && t.poas < 0 ? 'text-destructive' : ''],
+    ['NPM', percent(t.npm), t.npm !== null && t.npm < 10 ? 'text-destructive' : ''],
+    ['Pesanan', integer(t.orders)],
+    ['CPR', rupiah(t.cpr)],
+  ]
+  if (empty) return null
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4 xl:grid-cols-8">
+      {items.map(([label, value, tone]) => (
+        <div key={label} className="bg-card px-2.5 py-2">
+          <p className="text-[11px] text-muted-foreground">{label}</p>
+          {loading ? (
+            <span className="mt-1 block h-4 w-14 animate-pulse rounded bg-muted" />
+          ) : (
+            <p className={cn('truncate text-sm font-semibold tabular-nums text-foreground', tone)}>{value}</p>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
