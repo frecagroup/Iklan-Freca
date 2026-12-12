@@ -8,7 +8,7 @@ import { RupiahInput } from '@/components/form'
 import { selectClass } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { decimal, rupiah } from '@/lib/format'
-import { identityUsable, type CampaignConfig, type Identity, type IdentityRef, type Options } from '@/lib/tiktok/campaign'
+import { identityRef, identityUsable, MAX_IDENTITIES, sortIdentities, type CampaignConfig, type Identity, type Options } from '@/lib/tiktok/campaign'
 
 export type Schedule = { mode: 'now' | 'custom'; start: string; end: string } // datetime-local WIB
 
@@ -80,6 +80,7 @@ function DecimalInput({ value, onChange, placeholder }: { value: number; onChang
 
 const identityKey = (i: { identity_id: string; identity_type: string }) => `${i.identity_type}:${i.identity_id}`
 
+
 export function CampaignFields({
   value,
   onChange,
@@ -121,22 +122,16 @@ export function CampaignFields({
   const toggleProduct = (id: string) =>
     set({ item_group_ids: selected.has(id) ? value.item_group_ids.filter((x) => x !== id) : [...value.item_group_ids, id] })
 
-  // urutan: dipakai tim → bisa dipilih → tidak tersedia
-  const identities: Identity[] = [...(options?.identities ?? [])].sort(
-    (a, b) => Number(!!b.used_by && identityUsable(b)) - Number(!!a.used_by && identityUsable(a)) || Number(identityUsable(b)) - Number(identityUsable(a)),
-  )
+  // urutan: dipakai tim → tersedia → berlabel TikTok (semua tetap bisa dicentang)
+  const identities: Identity[] = sortIdentities(options?.identities ?? [])
   const pickedIds = new Set(value.identity_list.map(identityKey))
   const toggleIdentity = (i: Identity) => {
     const k = identityKey(i)
-    const ref: IdentityRef = {
-      identity_id: i.identity_id,
-      identity_type: i.identity_type,
-      identity_authorized_bc_id: i.identity_authorized_bc_id,
-      identity_authorized_shop_id: i.identity_authorized_shop_id,
-      display_name: i.display_name ?? i.user_name,
-    }
-    set({ identity_list: pickedIds.has(k) ? value.identity_list.filter((x) => identityKey(x) !== k) : [...value.identity_list, ref] })
+    if (!pickedIds.has(k) && value.identity_list.length >= MAX_IDENTITIES) return
+    set({ identity_list: pickedIds.has(k) ? value.identity_list.filter((x) => identityKey(x) !== k) : [...value.identity_list, identityRef(i)] })
   }
+  const maxPick = Math.min(identities.length, MAX_IDENTITIES)
+  const allPicked = identities.length > 0 && value.identity_list.length >= maxPick
 
   const rec = options?.recommend
   const allAllowed = options?.promote_all_allowed
@@ -271,7 +266,20 @@ export function CampaignFields({
             desc="Video baru diberi tayangan lebih cepat"
           />
           <div>
-            <p className="mb-1.5 text-sm font-medium text-foreground">Akun TikTok</p>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-foreground">
+                Akun TikTok {identities.length > 0 && <span className="font-normal text-muted-foreground">({value.identity_list.length}/{identities.length})</span>}
+              </p>
+              {identities.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => set({ identity_list: allPicked ? [] : identities.slice(0, MAX_IDENTITIES).map(identityRef) })}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  {allPicked ? 'Kosongkan' : identities.length > MAX_IDENTITIES ? `Pilih ${MAX_IDENTITIES} teratas` : 'Pilih semua'}
+                </button>
+              )}
+            </div>
             {loading && !identities.length ? (
               <p className="text-xs text-muted-foreground">Memuat akun…</p>
             ) : identities.length === 0 ? (
@@ -281,14 +289,13 @@ export function CampaignFields({
                 {identities.map((i) => {
                   const k = identityKey(i)
                   const on = pickedIds.has(k)
-                  const blocked = !identityUsable(i)
+                  const flagged = !identityUsable(i)
                   return (
                     <button
                       key={k}
                       type="button"
                       onClick={() => toggleIdentity(i)}
-                      disabled={blocked && !on}
-                      className={cn('flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-55', on ? 'border-primary bg-primary/8' : 'border-border hover:bg-muted/60')}
+                      className={cn('flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm', on ? 'border-primary bg-primary/8' : 'border-border hover:bg-muted/60')}
                     >
                       <span className={cn('grid h-4 w-4 flex-shrink-0 place-items-center rounded border', on ? 'border-primary bg-primary text-white' : 'border-input')}>
                         {on && <Check className="h-3 w-3" />}
@@ -298,12 +305,16 @@ export function CampaignFields({
                         {i.user_name && <span className="text-muted-foreground"> @{i.user_name}</span>}
                       </span>
                       <span className="text-[11px] text-muted-foreground">{i.identity_type === 'TTS_TT' ? 'Akun resmi toko' : i.identity_type === 'BC_AUTH_TT' ? 'Akun BC' : 'Akun TikTok'}</span>
-                      {i.used_by && !blocked && (
+                      {i.used_by && (
                         <span className="rounded bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success" title={`Dipakai campaign ${i.used_by}`}>
                           dipakai tim
                         </span>
                       )}
-                      {blocked && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">{i.unavailable_reason === 'OCCUPIED' ? 'dipakai iklan lain' : i.unavailable_reason === 'UNAUTHORIZED' ? 'belum diizinkan' : 'tidak tersedia'}</span>}
+                      {flagged && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground" title="Status dari TikTok — tetap bisa dicentang">
+                          {i.unavailable_reason === 'OCCUPIED' ? 'juga di iklan lain' : i.unavailable_reason === 'UNAUTHORIZED' ? 'belum diizinkan' : 'tidak tersedia'}
+                        </span>
+                      )}
                     </button>
                   )
                 })}
@@ -311,7 +322,7 @@ export function CampaignFields({
             )}
             {identities.length > 0 && (
               <p className="mt-1.5 text-[11px] text-muted-foreground">
-                Akun berlabel <span className="font-semibold text-success">dipakai tim</span> sudah terbukti bisa dipakai. Akun lain bisa ditolak TikTok kalau belum diberi izin untuk toko ini.
+                Maksimal {MAX_IDENTITIES} akun per campaign. Akun yang ditolak TikTok (mis. belum diberi izin) otomatis dilewati — campaign tetap dibuat dengan akun yang bisa dipakai, dan akun yang dilewati disebut di hasilnya.
               </p>
             )}
           </div>

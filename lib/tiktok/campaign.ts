@@ -93,6 +93,20 @@ export type Identity = {
 /** akun bisa dipilih: TikTok bilang tersedia dan tidak ada alasan penolakan (OCCUPIED/UNAUTHORIZED/…) */
 export const identityUsable = (i: Identity) => i.product_gmv_max_available && !i.unavailable_reason
 
+export const MAX_IDENTITIES = 50 // sama dengan Seller Center ("x / 50 dipilih")
+
+/** urutan tampil & prioritas "pilih semua": dipakai tim → tanpa catatan TikTok → sisanya */
+export const sortIdentities = (list: Identity[]) =>
+  [...list].sort((a, b) => Number(!!b.used_by) - Number(!!a.used_by) || Number(identityUsable(b)) - Number(identityUsable(a)))
+
+export const identityRef = (i: Identity): IdentityRef => ({
+  identity_id: i.identity_id,
+  identity_type: i.identity_type,
+  identity_authorized_bc_id: i.identity_authorized_bc_id,
+  identity_authorized_shop_id: i.identity_authorized_shop_id,
+  display_name: i.display_name ?? i.user_name,
+})
+
 export type Product = {
   item_group_id: string
   title: string | null
@@ -167,7 +181,7 @@ export function validateConfig(c: CampaignConfig): string | null {
   if (c.item_group_ids.length > 400) return 'Maksimal 400 produk per campaign'
   if (!(c.roas_bid > 0)) return 'Target ROI wajib lebih dari 0'
   if (!(c.budget > 0)) return 'Budget harian wajib diisi'
-  if (c.identity_list.length > 20) return 'Maksimal 20 akun TikTok'
+  if (c.identity_list.length > MAX_IDENTITIES) return `Maksimal ${MAX_IDENTITIES} akun TikTok per campaign`
   return null
 }
 

@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { BRANDS } from '@/lib/metrics'
 import { validateConfig, type CampaignConfig, type IdentityRef } from '@/lib/tiktok/campaign'
-import { buildCreateBody, fail, gmvAccount, reply, requestId, sameOrigin, session, setStatus, ttMsg, ttPost, type TTResult } from '@/lib/tiktok/server'
+import { addIdentities, buildCreateBody, fail, gmvAccount, isIdentityError, reply, requestId, sameOrigin, session, setStatus, ttMsg, ttPost, type TTResult } from '@/lib/tiktok/server'
 
 /**
  * POST /api/campaign/action — aksi campaign Product GMV Max (hanya editor: ads.is_creative_editor()).
@@ -11,6 +11,8 @@ import { buildCreateBody, fail, gmvAccount, reply, requestId, sameOrigin, sessio
  * Semua hasil (berhasil/gagal) dicatat ke ads.tt_campaign_log lewat RPC ads.tt_log_web_action.
  */
 export const dynamic = 'force-dynamic'
+// buat campaign + tambah akun TikTok satu per satu bisa butuh beberapa puluh panggilan TikTok
+export const maxDuration = 60
 
 const ID_RE = /^\d{1,32}$/
 const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
@@ -30,6 +32,8 @@ function parseConfig(raw: unknown): CampaignConfig | string {
       identity_id: String(o.identity_id),
       identity_type: type as IdentityRef['identity_type'],
       identity_authorized_bc_id: o.identity_authorized_bc_id ? String(o.identity_authorized_bc_id) : null,
+      identity_authorized_shop_id: o.identity_authorized_shop_id ? String(o.identity_authorized_shop_id) : null,
+      display_name: o.display_name ? String(o.display_name).slice(0, 80) : null,
     })
   }
   const cfg: CampaignConfig = {
@@ -83,8 +87,23 @@ export async function POST(req: NextRequest) {
     const payload = buildCreateBody(acc, cfg, cfg.campaign_name, reqId, { start, end })
     detail = payload
     tt = await ttPost('/campaign/gmv_max/create/', payload)
-    campaignId = tt.code === 0 && tt.data?.campaign_id ? String(tt.data.campaign_id) : null
     done = `Campaign "${cfg.campaign_name}" dibuat`
+    // Ada akun TikTok yang ditolak → buat tanpa akun, lalu tambahkan akun satu per satu (yang ditolak dilewati),
+    // supaya campaign tetap jadi — sama seperti di Seller Center akun yang tak bisa tayang tidak menggagalkan campaign.
+    if (isIdentityError(tt) && cfg.identity_list.length) {
+      const firstError = ttMsg(tt)
+      const bare = buildCreateBody(acc, { ...cfg, identity_list: [] }, cfg.campaign_name, await requestId(reqId, 'tanpa-akun'), { start, end })
+      tt = await ttPost('/campaign/gmv_max/create/', bare)
+      if (tt.code === 0 && tt.data?.campaign_id) {
+        const add = await addIdentities(acc, String(tt.data.campaign_id), cfg.identity_list)
+        const nameOf = (i: IdentityRef) => i.display_name || i.identity_id
+        detail = { ...payload, akun_dipakai: add.used.map(nameOf), akun_dilewati: add.skipped.map((x) => `${nameOf(x.identity)}: ${x.reason}`), percobaan: add.calls, error_awal: firstError }
+        done += ` — akun TikTok dipakai ${add.used.length} dari ${cfg.identity_list.length}`
+        if (add.skipped.length) done += `; dilewati (ditolak TikTok): ${add.skipped.map((x) => nameOf(x.identity)).join(', ')}`
+        if (add.fatal) done += ` (akun tidak bisa ditambahkan: ${add.fatal})`
+      }
+    }
+    campaignId = tt.code === 0 && tt.data?.campaign_id ? String(tt.data.campaign_id) : null
   } else {
     campaignId = String(body.campaign_id ?? '')
     if (!ID_RE.test(campaignId)) return fail(400, 'campaign_id tidak valid')
@@ -128,10 +147,7 @@ export async function POST(req: NextRequest) {
 
   if (!ok) {
     const msg = ttMsg(tt)
-    const hint = /unavailable to choose due to permissions/i.test(msg)
-      ? ' — Ada akun TikTok yang tidak punya izin untuk toko ini. Pakai akun berlabel "dipakai tim" saja, atau kosongkan pilihan akun.'
-      : ''
-    return fail(502, `TikTok menolak: ${msg}${hint}`)
+    return fail(502, `TikTok menolak: ${msg}`)
   }
   return reply(200, { ok: true, message: `${done}.${log.error ? ` (catatan: log gagal disimpan — ${log.error.message})` : ''}`, campaign_id: campaignId })
 }
