@@ -368,6 +368,7 @@ def _first_image(p):
     return None
 
 
+NAME_PER_SYNC = 40  # nama produk dashboard untuk produk di luar 'groups', bertahap
 IMG_PER_SYNC = 40   # gambar produk diambil bertahap (detail produk 1 panggilan per produk)
 
 
@@ -422,6 +423,22 @@ def sync_products(conn):
             for pid, name in group_of.items():
                 q(conn, "update ads.tt_products set product_group=%s where brand=%s and item_group_id=%s and product_group is distinct from %s",
                   name, B['brand'], pid, name)
+            # produk di luar 'groups': nama dashboard = R.name_of(prefix, id), sama seperti sync_dashboard
+            sisa = [x['item_group_id'] for x in q(conn, """select item_group_id from ads.tt_products where brand=%s
+                                                           and product_group is null""", B['brand'])
+                    if x['item_group_id'] not in group_of]
+            t0 = time.time()
+            for pid in sisa[:NAME_PER_SYNC]:
+                if time.time() - t0 > 60:
+                    break
+                try:
+                    name = R.name_of(pre, pid)
+                except Exception as e:
+                    log(f"nama produk {B['brand']} {pid}: {scrub(str(e))[:120]}")
+                    continue
+                if name and str(name) != pid:
+                    q(conn, "update ads.tt_products set product_group=%s where brand=%s and item_group_id=%s",
+                      str(name), B['brand'], pid)
         # gambar: ambil dari detail produk untuk yang belum punya
         need = [x for x in q(conn, """select item_group_id, image_url from ads.tt_products where brand=%s
                                       and status <> 'TIDAK AKTIF'""", B['brand']) if _image_stale(x['image_url'])]
