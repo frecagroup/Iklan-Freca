@@ -68,7 +68,7 @@ Bahasa: UI, komentar, commit, PR, dan jawaban ke Fahmi dalam **bahasa Indonesia 
 ## Status per 13 Des 2026
 - Live: PR #8 (campaign + aturan + saldo), #9 (metrik kartu, creative on/off, thumbnail, cari, sidebar HP), #10–#12 (perbaikan akun TikTok).
 - **Belum terbukti live:** penambahan akun lewat `gmv_max/update` (PR #12), ubah budget/ROI, aturan otomatis (belum ada aturan dibuat). Eksekutor di server perlu dipasang ulang dengan installer terbaru sebelum aturan dipakai.
-- Metrik di kartu campaign = metrik **produk** pada periode terpilih, bukan khusus per campaign (tepat untuk periode "Hari ini").
+- Metrik di kartu campaign = laporan TikTok **per campaign** (`/gmv_max/report/get/` dimensi campaign_id+stat_time_day, lewat `/api/campaign/stats`); spend dikali pajak TikTok dari `ads_tax_current`; Profit* = pesanan campaign × margin per pesanan produk − spend. Tabel produk di dalam kartu tetap gabungan semua campaign. **Belum terbukti live** (nama dimensi/metrik report).
 - Belum ada: pilih video manual, promotion days, auto budget, notifikasi gagal ke Telegram/WA. Tawaran yang belum dijawab Fahmi: retry koneksi di skill Shopee `_http_json` (error DNS sesekali).
 
 ## Catatan lain

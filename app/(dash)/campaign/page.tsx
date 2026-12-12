@@ -46,7 +46,7 @@ export default function CampaignPage() {
         <>
           <PeriodFilter />
           <p className="text-xs text-muted-foreground">
-            Metrik di kartu = produk campaign itu pada periode terpilih (angka sama dengan Detail Brand). Ketuk kartu untuk melihat produk & video.
+            Metrik di kartu = laporan TikTok khusus campaign itu (spend, GMV, pesanan); Profit* = estimasi dari margin produk. Ketuk kartu untuk melihat produk & video (angka produk = gabungan semua campaign).
           </p>
         </>
       )}
