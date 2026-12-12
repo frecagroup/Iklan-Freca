@@ -71,36 +71,19 @@ export async function GET(req: NextRequest) {
     for (const id of (r.data.item_group_ids as unknown[] | undefined) ?? []) occupied[String(id)] = String(active[i].campaign_name ?? active[i].campaign_id)
   })
 
-  // Akun TikTok yang dipakai campaign tim (yang terbukti punya izin). Akun resmi toko (TTS_TT)
-  // sering tidak muncul di /gmv_max/identity/get/, jadi diambil dari detail campaign terbaru.
+  // Tandai akun TikTok yang dipakai campaign tim (terbukti bisa dipakai akun iklan ini).
+  // Hanya akun yang ada di /gmv_max/identity/get/ yang ditampilkan — datanya dipakai apa adanya.
   let teamInfos = infos.map((r, i) => ({ r, name: String(active[i].campaign_name ?? active[i].campaign_id) }))
   if (!teamInfos.some((x) => x.r.code === 0 && x.r.data) && camps.rows[0]) {
     const last = camps.rows[0]
     teamInfos = [{ r: await campaignInfo(acc.advertiser_id, String(last.campaign_id)), name: String(last.campaign_name ?? last.campaign_id) }]
   }
-  const identities = [...apiIdentities]
+  const identities = apiIdentities
   for (const { r, name } of teamInfos) {
     if (r.code !== 0 || !r.data) continue
     for (const raw of (r.data.identity_list as Record<string, unknown>[] | undefined) ?? []) {
-      const id = String(raw.identity_id ?? '')
-      const type = raw.identity_type as Identity['identity_type']
-      if (!id || !type) continue
-      const found = identities.find((x) => x.identity_id === id && x.identity_type === type)
-      if (found) {
-        found.used_by = found.used_by ?? name
-        continue
-      }
-      identities.push({
-        identity_id: id,
-        identity_type: type,
-        identity_authorized_bc_id: raw.identity_authorized_bc_id ? String(raw.identity_authorized_bc_id) : null,
-        identity_authorized_shop_id: raw.identity_authorized_shop_id ? String(raw.identity_authorized_shop_id) : raw.store_id ? String(raw.store_id) : null,
-        display_name: type === 'TTS_TT' ? `Akun resmi ${acc.store_name ?? 'toko'}` : null,
-        user_name: null,
-        product_gmv_max_available: true,
-        unavailable_reason: null,
-        used_by: name,
-      })
+      const found = identities.find((x) => x.identity_id === String(raw.identity_id ?? '') && x.identity_type === raw.identity_type)
+      if (found && !found.used_by) found.used_by = name
     }
   }
 

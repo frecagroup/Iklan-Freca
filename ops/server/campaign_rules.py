@@ -164,19 +164,59 @@ def build_create_body(acc, cfg, name, req_id):
     }
     if body['product_specific_type'] == 'CUSTOMIZED_PRODUCTS':
         body['item_group_ids'] = [str(x) for x in (cfg.get('item_group_ids') or [])]
-    ids = []
-    for i in cfg.get('identity_list') or []:
-        item = {'identity_id': str(i['identity_id']), 'identity_type': i['identity_type']}
-        if i.get('identity_authorized_bc_id'):
-            item['identity_authorized_bc_id'] = str(i['identity_authorized_bc_id'])
-        if i['identity_type'] == 'BC_AUTH_TT':
-            item['identity_authorized_shop_id'] = str(i.get('identity_authorized_shop_id') or acc['store_id'])
-        if i['identity_type'] == 'TTS_TT':
-            item['store_id'] = acc['store_id']
-        ids.append(item)
+    ids = [identity_item(acc, i) for i in cfg.get('identity_list') or []]
     if ids:
         body['identity_list'] = ids
     return body
+
+
+def identity_item(acc, i):
+    """persis seperti /gmv_max/identity/get/ — ID toko hanya kalau TikTok mencantumkannya, jangan ditebak"""
+    item = {'identity_id': str(i['identity_id']), 'identity_type': i['identity_type']}
+    if i.get('identity_authorized_bc_id'):
+        item['identity_authorized_bc_id'] = str(i['identity_authorized_bc_id'])
+    if i.get('identity_authorized_shop_id'):
+        item['identity_authorized_shop_id'] = str(i['identity_authorized_shop_id'])
+    if i['identity_type'] == 'TTS_TT':
+        item['store_id'] = acc['store_id']
+    return item
+
+
+def is_identity_error(r):
+    return isinstance(r, dict) and r.get('code') == 40002 and bool(
+        re.search(r'tiktok account|identity', str(r.get('message') or ''), re.I))
+
+
+def add_identities(acc, campaign_id, ids):
+    """Tambah akun TikTok ke campaign; akun yang ditolak TikTok dilewati (daftar dibelah dua sampai ketemu)."""
+    used, skipped, state = [], [], {'fatal': None, 'calls': 0}
+
+    def attempt(group):
+        if not group:
+            return
+        if state['fatal'] or state['calls'] >= 40:
+            skipped.extend((i, state['fatal'] or 'batas percobaan') for i in group)
+            return
+        state['calls'] += 1
+        st, r = ads_post('/campaign/gmv_max/update/', {
+            'advertiser_id': acc['advertiser_id'], 'campaign_id': campaign_id,
+            'identity_list': [identity_item(acc, i) for i in used + group]})
+        if tt_ok(r):
+            used.extend(group)
+        elif not is_identity_error(r):
+            state['fatal'] = tt_msg(r)
+            skipped.extend((i, state['fatal']) for i in group)
+        elif len(group) == 1:
+            skipped.append((group[0], tt_msg(r)))
+        else:
+            mid = (len(group) + 1) // 2
+            attempt(group[:mid])
+            attempt(group[mid:])
+
+    mid = (len(ids) + 1) // 2
+    attempt(ids[:mid])
+    attempt(ids[mid:])
+    return used, skipped, state
 
 
 # ---------------------------------------------------------------- database
@@ -255,11 +295,31 @@ def run_create(conn, rule, acc, today):
                   detail=body, dry=True)
         return True, f"uji coba: akan buat \"{name}\" budget {body['budget']:,.0f} ROI {body['roas_bid']}"
     st, r = ads_post('/campaign/gmv_max/create/', body)
+    extra = ''
+    detail = body
+    ids = cfg.get('identity_list') or []
+    if is_identity_error(r) and ids:
+        # ada akun TikTok yang ditolak → buat tanpa akun, lalu tambahkan akun satu per satu (yang ditolak dilewati)
+        first = tt_msg(r)
+        bare = dict(body)
+        bare.pop('identity_list', None)
+        bare['request_id'] = request_id_for(rule['id'], today.isoformat(), 'tanpa-akun')
+        st, r = ads_post('/campaign/gmv_max/create/', bare)
+        if tt_ok(r) and (r.get('data') or {}).get('campaign_id'):
+            used, skipped, state = add_identities(acc, str(r['data']['campaign_id']), ids)
+            nm = lambda i: i.get('display_name') or i['identity_id']  # noqa: E731
+            detail = dict(body, akun_dipakai=[nm(i) for i in used], percobaan=state['calls'], error_awal=first,
+                          akun_dilewati=[f"{nm(i)}: {why}" for i, why in skipped])
+            extra = f" — akun TikTok {len(used)}/{len(ids)}"
+            if skipped:
+                extra += '; dilewati: ' + ', '.join(nm(i) for i, _ in skipped)
+            if state['fatal']:
+                extra += f" (akun tidak bisa ditambahkan: {state['fatal']})"
     ok = tt_ok(r)
     cid = ((r.get('data') or {}).get('campaign_id') if ok else None)
-    write_log(conn, rule, acc, 'create', ok, 'OK' if ok else tt_msg(r), campaign_id=cid, campaign_name=name,
-              detail=body, code=r.get('code'))
-    return ok, (f"dibuat \"{name}\" ({cid})" if ok else f"GAGAL buat \"{name}\": {tt_msg(r)}")
+    write_log(conn, rule, acc, 'create', ok, ('OK' + extra) if ok else tt_msg(r), campaign_id=cid, campaign_name=name,
+              detail=detail, code=r.get('code'))
+    return ok, (f"dibuat \"{name}\" ({cid}){extra}" if ok else f"GAGAL buat \"{name}\": {tt_msg(r)}")
 
 
 def execute_rule(conn, rule, today):

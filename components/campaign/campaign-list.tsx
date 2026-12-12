@@ -16,6 +16,9 @@ import { updateTimeLabel } from '@/components/update-status'
 import {
   campaignAction,
   emptyConfig,
+  identityRef,
+  MAX_IDENTITIES,
+  sortIdentities,
   fetchCampaigns,
   fetchCatalog,
   fetchOptions,
@@ -336,22 +339,14 @@ function CreateModal({ brand, initial, onClose, onDone }: { brand: string; initi
   const opt = useQuery(`campaign-opt|${brand}|${items.join(',')}`, () => fetchOptions(brand, items), { keepPrevious: true })
   const [identityDefaulted, setIdentityDefaulted] = useState(false)
 
-  // default akun TikTok = akun yang dipakai campaign tim (terbukti punya izin); akun lain dipilih manual
+  // default akun TikTok = akun yang dipakai campaign tim (kalau belum ada: semua akun).
+  // Semua akun tetap bisa dicentang; yang ditolak TikTok dilewati otomatis saat dibuat.
   if (!identityDefaulted && opt.data && cfg.identity_list.length === 0) {
     setIdentityDefaulted(true)
-    const avail = opt.data.identities.filter((i) => i.product_gmv_max_available && i.used_by)
-    if (avail.length) {
-      setCfg({
-        ...cfg,
-        identity_list: avail.map((i) => ({
-          identity_id: i.identity_id,
-          identity_type: i.identity_type,
-          identity_authorized_bc_id: i.identity_authorized_bc_id,
-          identity_authorized_shop_id: i.identity_authorized_shop_id,
-          display_name: i.display_name,
-        })),
-      })
-    }
+    const sorted = sortIdentities(opt.data.identities)
+    const team = sorted.filter((i) => i.used_by)
+    const avail = (team.length ? team : sorted).slice(0, MAX_IDENTITIES)
+    if (avail.length) setCfg({ ...cfg, identity_list: avail.map(identityRef) })
   }
 
   const occupiedPicked = cfg.item_group_ids.filter((id) => opt.data?.occupied[id])

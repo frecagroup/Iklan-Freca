@@ -224,15 +224,69 @@ export function buildCreateBody(acc: Account, cfg: CampaignConfig, name: string,
     body.schedule_start_time = new Date().toISOString().slice(0, 19).replace('T', ' ')
   }
   if (cfg.product_specific_type === 'CUSTOMIZED_PRODUCTS') body.item_group_ids = cfg.item_group_ids.map(String)
-  const ids = (cfg.identity_list ?? []).map((i: IdentityRef) => {
-    const o: Record<string, string> = { identity_id: String(i.identity_id), identity_type: i.identity_type }
-    if (i.identity_authorized_bc_id) o.identity_authorized_bc_id = String(i.identity_authorized_bc_id)
-    // akun BC wajib menyebut toko tempat akun itu diotorisasi (TikTok 40002);
-    // akun resmi toko (TTS_TT) cukup store_id, sama seperti campaign buatan Seller Center
-    if (i.identity_type === 'BC_AUTH_TT') o.identity_authorized_shop_id = String(i.identity_authorized_shop_id || acc.store_id)
-    if (i.identity_type === 'TTS_TT' && acc.store_id) o.store_id = acc.store_id
-    return o
-  })
+  const ids = (cfg.identity_list ?? []).map((i) => identityItem(acc, i))
   if (ids.length) body.identity_list = ids
   return body
+}
+
+/**
+ * Satu akun TikTok untuk identity_list — persis seperti /gmv_max/identity/get/.
+ * ID toko hanya untuk akun yang dititipkan lewat toko; jangan ditebak (akun BC milik BC toko sendiri
+ * ditolak "lack of ad delivery permissions" kalau diberi ID toko).
+ */
+export function identityItem(acc: Account, i: IdentityRef): Record<string, string> {
+  const o: Record<string, string> = { identity_id: String(i.identity_id), identity_type: i.identity_type }
+  if (i.identity_authorized_bc_id) o.identity_authorized_bc_id = String(i.identity_authorized_bc_id)
+  if (i.identity_authorized_shop_id) o.identity_authorized_shop_id = String(i.identity_authorized_shop_id)
+  if (i.identity_type === 'TTS_TT' && acc.store_id) o.store_id = acc.store_id
+  return o
+}
+
+/** TikTok menolak karena salah satu akun TikTok (izin/akun tidak tersedia/data akun kurang) */
+export const isIdentityError = (r: TTResult<unknown>) =>
+  r.code === 40002 && /tiktok account|identity/i.test(r.message)
+
+/**
+ * Tambahkan akun TikTok ke campaign yang sudah dibuat, dan lewati akun yang ditolak TikTok.
+ * TikTok menolak SELURUH daftar kalau satu akun bermasalah dan tidak menyebut akun mana, jadi daftar
+ * dibelah dua terus sampai akun yang ditolak ketemu (sedikit panggilan kalau yang ditolak hanya sedikit).
+ */
+export async function addIdentities(acc: Account, campaignId: string, list: IdentityRef[]) {
+  const used: IdentityRef[] = []
+  const skipped: { identity: IdentityRef; reason: string }[] = []
+  let fatal: string | null = null
+  let calls = 0
+  const attempt = async (group: IdentityRef[]): Promise<void> => {
+    if (!group.length) return
+    if (fatal || calls >= 40) {
+      group.forEach((identity) => skipped.push({ identity, reason: fatal ?? 'batas percobaan tercapai' }))
+      return
+    }
+    calls++
+    const r = await ttPost('/campaign/gmv_max/update/', {
+      advertiser_id: acc.advertiser_id,
+      campaign_id: campaignId,
+      identity_list: [...used, ...group].map((i) => identityItem(acc, i)),
+    })
+    if (r.code === 0) {
+      used.push(...group)
+      return
+    }
+    if (!isIdentityError(r)) {
+      fatal = ttMsg(r)
+      group.forEach((identity) => skipped.push({ identity, reason: fatal! }))
+      return
+    }
+    if (group.length === 1) {
+      skipped.push({ identity: group[0], reason: ttMsg(r) })
+      return
+    }
+    const mid = Math.ceil(group.length / 2)
+    await attempt(group.slice(0, mid))
+    await attempt(group.slice(mid))
+  }
+  const mid = Math.ceil(list.length / 2)
+  await attempt(list.slice(0, mid))
+  await attempt(list.slice(mid))
+  return { used, skipped, fatal, calls }
 }
