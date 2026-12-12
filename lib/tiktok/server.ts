@@ -227,9 +227,9 @@ export function buildCreateBody(acc: Account, cfg: CampaignConfig, name: string,
   const ids = (cfg.identity_list ?? []).map((i: IdentityRef) => {
     const o: Record<string, string> = { identity_id: String(i.identity_id), identity_type: i.identity_type }
     if (i.identity_authorized_bc_id) o.identity_authorized_bc_id = String(i.identity_authorized_bc_id)
-    // akun BC & akun resmi toko wajib menyebut toko tempat akun itu diotorisasi (TikTok 40002)
-    const shop = i.identity_authorized_shop_id || (i.identity_type !== 'TT_USER' ? acc.store_id : null)
-    if (shop) o.identity_authorized_shop_id = String(shop)
+    // akun BC wajib menyebut toko tempat akun itu diotorisasi (TikTok 40002);
+    // akun resmi toko (TTS_TT) cukup store_id, sama seperti campaign buatan Seller Center
+    if (i.identity_type === 'BC_AUTH_TT') o.identity_authorized_shop_id = String(i.identity_authorized_shop_id || acc.store_id)
     if (i.identity_type === 'TTS_TT' && acc.store_id) o.store_id = acc.store_id
     return o
   })

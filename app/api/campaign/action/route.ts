@@ -126,6 +126,12 @@ export async function POST(req: NextRequest) {
   })
   if (log.error) console.error('[campaign/action] log gagal:', log.error.message)
 
-  if (!ok) return fail(502, `TikTok menolak: ${ttMsg(tt)}`)
+  if (!ok) {
+    const msg = ttMsg(tt)
+    const hint = /unavailable to choose due to permissions/i.test(msg)
+      ? ' — Ada akun TikTok yang tidak punya izin untuk toko ini. Pakai akun berlabel "dipakai tim" saja, atau kosongkan pilihan akun.'
+      : ''
+    return fail(502, `TikTok menolak: ${msg}${hint}`)
+  }
   return reply(200, { ok: true, message: `${done}.${log.error ? ` (catatan: log gagal disimpan — ${log.error.message})` : ''}`, campaign_id: campaignId })
 }

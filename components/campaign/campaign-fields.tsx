@@ -295,11 +295,21 @@ export function CampaignFields({
                         {i.user_name && <span className="text-muted-foreground"> @{i.user_name}</span>}
                       </span>
                       <span className="text-[11px] text-muted-foreground">{i.identity_type === 'TTS_TT' ? 'Akun resmi toko' : i.identity_type === 'BC_AUTH_TT' ? 'Akun BC' : 'Akun TikTok'}</span>
+                      {i.used_by && !blocked && (
+                        <span className="rounded bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success" title={`Dipakai campaign ${i.used_by}`}>
+                          dipakai tim
+                        </span>
+                      )}
                       {blocked && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">{i.unavailable_reason === 'OCCUPIED' ? 'dipakai' : 'tidak tersedia'}</span>}
                     </button>
                   )
                 })}
               </div>
+            )}
+            {identities.length > 0 && (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Akun berlabel <span className="font-semibold text-success">dipakai tim</span> sudah terbukti bisa dipakai. Akun lain bisa ditolak TikTok kalau belum diberi izin untuk toko ini.
+              </p>
             )}
           </div>
         </div>

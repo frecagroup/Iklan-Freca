@@ -336,10 +336,10 @@ function CreateModal({ brand, initial, onClose, onDone }: { brand: string; initi
   const opt = useQuery(`campaign-opt|${brand}|${items.join(',')}`, () => fetchOptions(brand, items), { keepPrevious: true })
   const [identityDefaulted, setIdentityDefaulted] = useState(false)
 
-  // default akun TikTok = semua akun yang tersedia (seperti Seller Center)
+  // default akun TikTok = akun yang dipakai campaign tim (terbukti punya izin); akun lain dipilih manual
   if (!identityDefaulted && opt.data && cfg.identity_list.length === 0) {
     setIdentityDefaulted(true)
-    const avail = opt.data.identities.filter((i) => i.product_gmv_max_available)
+    const avail = opt.data.identities.filter((i) => i.product_gmv_max_available && i.used_by)
     if (avail.length) {
       setCfg({
         ...cfg,
@@ -347,6 +347,7 @@ function CreateModal({ brand, initial, onClose, onDone }: { brand: string; initi
           identity_id: i.identity_id,
           identity_type: i.identity_type,
           identity_authorized_bc_id: i.identity_authorized_bc_id,
+          identity_authorized_shop_id: i.identity_authorized_shop_id,
           display_name: i.display_name,
         })),
       })
