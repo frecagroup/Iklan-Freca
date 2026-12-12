@@ -86,6 +86,8 @@ export type Identity = {
   user_name: string | null
   product_gmv_max_available: boolean
   unavailable_reason: string | null
+  /** nama campaign tim yang memakai akun ini (akun yang terbukti bisa dipakai) */
+  used_by: string | null
 }
 
 export type Product = {
