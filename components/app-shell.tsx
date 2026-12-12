@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings, ShoppingBag, Megaphone, Wallet } from 'lucide-react'
+import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings, ShoppingBag, Megaphone, Wallet, Menu, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { BRANDS, brandSlug } from '@/lib/metrics'
 import { ThemeToggle } from './theme'
@@ -34,7 +34,7 @@ function initialsOf(email?: string | null): string {
   return email.slice(0, 2).toUpperCase()
 }
 
-function Sidebar({ mini = false, pathname, items }: { mini?: boolean; pathname: string; items: NavItem[] }) {
+function Sidebar({ mini = false, pathname, items, onNavigate }: { mini?: boolean; pathname: string; items: NavItem[]; onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className={cn('flex h-20 flex-shrink-0 items-center border-b border-sidebar-border', mini ? 'justify-center px-2' : 'gap-3 px-5')}>
@@ -56,6 +56,7 @@ function Sidebar({ mini = false, pathname, items }: { mini?: boolean; pathname: 
             <div key={n.href}>
               <Link
                 href={n.href}
+                onClick={onNavigate}
                 title={mini ? n.label : undefined}
                 className={cn(
                   'flex items-center rounded-lg border-l-4 text-sm font-medium transition-colors',
@@ -77,6 +78,7 @@ function Sidebar({ mini = false, pathname, items }: { mini?: boolean; pathname: 
                       <Link
                         key={b}
                         href={href}
+                        onClick={onNavigate}
                         className={cn(
                           'block rounded-md px-2.5 py-1.5 text-[13px] transition-colors',
                           on ? 'font-semibold text-primary' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground',
@@ -104,6 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const [collapsed, setCollapsed] = useState(false)
   const [userMenu, setUserMenu] = useState(false)
+  const [drawer, setDrawer] = useState(false)
   const [email, setEmail] = useState<string | null>(null)
 
   useEffect(() => {
@@ -138,9 +141,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
         {/* Header HP */}
-        <header className="flex flex-shrink-0 items-center gap-2 border-b border-border/60 bg-card/80 px-4 pb-2.5 pt-[calc(0.75rem_+_env(safe-area-inset-top))] backdrop-blur md:hidden">
+        <header className="flex flex-shrink-0 items-center gap-2 border-b border-border/60 bg-card/80 px-3 pb-2.5 pt-[calc(0.75rem_+_env(safe-area-inset-top))] backdrop-blur md:hidden">
+          <button
+            onClick={() => setDrawer(true)}
+            aria-label="Buka menu"
+            className="grid h-9 w-9 place-items-center rounded-lg text-foreground transition-colors hover:bg-muted"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logofreca.png" alt="Freca Group" className="h-7" draggable={false} />
+          <span className="min-w-0 truncate text-sm font-semibold text-foreground">{current.label}</span>
           <div className="ml-auto flex items-center gap-1">
             <UpdateStatus compact />
             <RefreshButton />
@@ -200,31 +211,27 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-7xl p-4 pb-[calc(6rem_+_env(safe-area-inset-bottom))] md:p-8 md:pb-[calc(2rem_+_env(safe-area-inset-bottom))]">
+          <div className="mx-auto max-w-7xl p-4 pb-[calc(1.5rem_+_env(safe-area-inset-bottom))] md:p-8 md:pb-[calc(2rem_+_env(safe-area-inset-bottom))]">
             {children}
           </div>
         </main>
 
-        {/* Tab bawah HP (gaya UserLayout Absensi) */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-1 overflow-x-auto border-t border-border bg-card/95 px-2 pt-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] backdrop-blur md:hidden">
-          {items.map((n) => {
-            const Icon = n.icon
-            const active = n.match(pathname)
-            return (
-              <Link
-                key={n.href}
-                href={n.href}
-                className={cn(
-                  'flex min-w-[3.75rem] flex-1 flex-shrink-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors',
-                  active ? 'bg-primary/12 text-primary' : 'text-muted-foreground hover:text-foreground',
-                )}
+        {/* Menu HP: sidebar yang sama dengan desktop, dibuka dari tombol ☰ */}
+        {drawer && (
+          <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDrawer(false)} />
+            <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] animate-slide-in pt-[env(safe-area-inset-top)] shadow-2xl">
+              <Sidebar pathname={pathname} items={items} onNavigate={() => setDrawer(false)} />
+              <button
+                onClick={() => setDrawer(false)}
+                aria-label="Tutup menu"
+                className="absolute right-3 top-[calc(1.5rem_+_env(safe-area-inset-top))] grid h-8 w-8 place-items-center rounded-lg text-sidebar-foreground/70 hover:bg-white/10 hover:text-sidebar-foreground"
               >
-                <Icon className="h-5 w-5" />
-                {n.short}
-              </Link>
-            )
-          })}
-        </nav>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

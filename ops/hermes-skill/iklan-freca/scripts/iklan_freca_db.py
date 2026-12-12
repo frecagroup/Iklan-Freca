@@ -362,7 +362,9 @@ def cmd_verifikasi(db):
                else has_table_privilege('ads_writer', 'ads.tt_campaign_rules', 'update')
                     and has_table_privilege('ads_writer', 'ads.tt_campaign_log', 'insert')
                     and has_table_privilege('ads_writer', 'ads.tt_products', 'insert')
-                    and has_table_privilege('ads_writer', 'ads.tt_saldo_estimate', 'insert') end as tt_writer
+                    and has_table_privilege('ads_writer', 'ads.tt_saldo_estimate', 'insert') end as tt_writer,
+          exists (select 1 from information_schema.columns where table_schema = 'ads' and table_name = 'tt_products'
+                    and column_name = 'product_group')                                      as tt_group
     """)[0]
     cek = [
         ("tabel ads.shopee_tokens ada", r["tabel"]),
@@ -382,6 +384,7 @@ def cmd_verifikasi(db):
         ("12 fungsi campaign TikTok bisa dipanggil web (bukan anon)", r["tt_rpc"] == 12),
         ("eksekutor server (role ads_writer) boleh baca/tulis tabel campaign"
          + (" — role ads_writer TIDAK ADA" if r["tt_writer"] is None else ""), r["tt_writer"] is True),
+        ("kolom ads.tt_products.product_group (nama produk dashboard)", r["tt_group"]),
     ]
     gagal = 0
     for label, ok in cek:

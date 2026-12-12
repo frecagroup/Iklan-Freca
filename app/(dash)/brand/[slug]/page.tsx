@@ -12,6 +12,7 @@ import { LastUpdate, useSyncHealth } from '@/components/update-status'
 import { useAdsRows, useDashboard, useQuery } from '@/lib/data'
 import { brandFromSlug, groupByProduct, isWarning, sumRows, type ProductTotals } from '@/lib/metrics'
 import { fetchCprTargets, fetchIsCreativeEditor } from '@/lib/creative'
+import { fetchCatalog, imagesByProduct } from '@/lib/tiktok/campaign'
 
 export default function BrandPage() {
   const { slug } = useParams<{ slug: string }>()
@@ -27,6 +28,8 @@ export default function BrandPage() {
   const [targetVer, setTargetVer] = useState(0)
   const targets = useQuery(`cpr-target|${brand}|${targetVer}`, () => fetchCprTargets(brand), { keepPrevious: true })
   const onTargetSaved = useCallback(() => setTargetVer((v) => v + 1), [])
+  const catalog = useQuery(`catalog|${brand}`, () => fetchCatalog(brand), { keepPrevious: true })
+  const images = useMemo(() => imagesByProduct(catalog.data ?? []), [catalog.data])
 
   const data = useMemo(() => {
     if (!rows) return null
@@ -72,7 +75,7 @@ export default function BrandPage() {
       </div>
 
       {data ? (
-        <ProductTable items={data.items} summary={data.summary} renderDetail={renderDetail} />
+        <ProductTable items={data.items} summary={data.summary} renderDetail={renderDetail} images={images} searchable />
       ) : (
         <div className="h-72 animate-pulse rounded-xl border border-border bg-card" />
       )}

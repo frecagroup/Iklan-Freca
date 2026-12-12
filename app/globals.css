@@ -63,9 +63,11 @@
 
 @keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 .animate-rise { animation: rise .35s ease both; }
+@keyframes slide-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+.animate-slide-in { animation: slide-in .22s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-pulse-dot, .animate-pop, .animate-rise { animation: none !important; }
+  .animate-pulse-dot, .animate-pop, .animate-rise, .animate-slide-in { animation: none !important; }
 }
 
 /* ---------- Dark mode (class-based di <html>) ---------- */

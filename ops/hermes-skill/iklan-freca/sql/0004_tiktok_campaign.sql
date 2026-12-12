@@ -140,7 +140,9 @@ as $$
   order by a.brand, a.is_gmv_max desc, a.advertiser_name;
 $$;
 
-create or replace function ads.tt_product_list(p_brand text)
+-- di-drop dulu: 0005 menambah kolom product_group (tipe hasil berubah) — supaya file ini tetap aman dijalankan ulang
+drop function if exists ads.tt_product_list(text);
+create function ads.tt_product_list(p_brand text)
 returns table (item_group_id text, title text, status text, image_url text, price text, updated_at timestamptz)
 language sql stable security definer set search_path = ads, public, pg_temp
 as $$

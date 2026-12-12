@@ -81,7 +81,15 @@ export type Identity = {
   unavailable_reason: string | null
 }
 
-export type Product = { item_group_id: string; title: string | null; status: string | null; image_url: string | null; price: string | null }
+export type Product = {
+  item_group_id: string
+  title: string | null
+  status: string | null
+  image_url: string | null
+  price: string | null
+  /** nama produk di dashboard (grup di public.ads_daily) */
+  product_group: string | null
+}
 
 export type Options = {
   account: { advertiser_id: string; advertiser_name: string | null; store_id: string; store_name: string | null }
@@ -225,6 +233,30 @@ export async function campaignAction(body: ActionBody) {
 // ---------------------------------------------------------------- RPC database
 
 const ads = () => getSupabase().schema('ads')
+
+/** Katalog produk TikTok brand (dari server, ±15 menit). Kosong bila belum ada / gagal (tidak melempar). */
+export async function fetchCatalog(brand: string): Promise<Product[]> {
+  const { data, error } = await ads().rpc('tt_product_list', { p_brand: brand })
+  if (error) return []
+  return (data ?? []) as Product[]
+}
+
+/** nama produk dashboard → gambar (produk pertama yang punya gambar) */
+export function imagesByProduct(catalog: Product[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {}
+  for (const p of catalog) {
+    if (!p.product_group) continue
+    if (!out[p.product_group] && p.image_url) out[p.product_group] = p.image_url
+  }
+  return out
+}
+
+/** item_group_id → nama produk dashboard */
+export function groupOf(catalog: Product[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const p of catalog) if (p.product_group) out[p.item_group_id] = p.product_group
+  return out
+}
 
 export async function fetchRules(): Promise<Rule[]> {
   const { data, error } = await ads().rpc('tt_rule_list')

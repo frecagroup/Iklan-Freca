@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Package, Search, X } from 'lucide-react'
 import { WarnBadge } from './metrics-view'
 import { decimal, integer, percent, rupiah } from '@/lib/format'
 import { isWarning, NPM_THRESHOLD, warningReason, type ProductTotals, type Totals } from '@/lib/metrics'
@@ -61,17 +61,39 @@ function tone(key: Key, t: Totals): string {
 
 type Item = ProductTotals & { profitIncomplete?: number }
 
+/** Gambar produk kecil; kotak abu bila belum ada gambar */
+export function ProductThumb({ src, className }: { src?: string | null; className?: string }) {
+  return src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" loading="lazy" className={cn('h-9 w-9 flex-shrink-0 rounded-md border border-border object-cover', className)} />
+  ) : (
+    <span className={cn('grid h-9 w-9 flex-shrink-0 place-items-center rounded-md bg-muted text-muted-foreground/60', className)}>
+      <Package className="h-4 w-4" />
+    </span>
+  )
+}
+
 export function ProductTable({
   items,
   summary,
   renderDetail,
+  images,
+  searchable = false,
+  defaultOpen,
 }: {
   items: Item[]
   summary: Totals & { profitIncomplete?: number }
   /** bila diisi: baris produk bisa dibuka/tutup (beberapa sekaligus) untuk menampilkan detail */
   renderDetail?: (p: Item) => ReactNode
+  /** nama produk → URL gambar (thumbnail) */
+  images?: Record<string, string | null>
+  /** tampilkan kolom cari di atas tabel */
+  searchable?: boolean
+  /** produk yang langsung terbuka (mis. campaign 1 produk) */
+  defaultOpen?: string[]
 }) {
-  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState<Set<string>>(() => new Set(defaultOpen ?? []))
   const toggleOpen = (k: string) =>
     setOpen((cur) => {
       const next = new Set(cur)
@@ -96,7 +118,8 @@ export function ProductTable({
   const [sort, setSort] = useState<{ key: Key; dir: 'asc' | 'desc' }>({ key: 'gmv', dir: 'desc' })
 
   const sorted = useMemo(() => {
-    const arr = [...items]
+    const s = query.trim().toLowerCase()
+    const arr = s ? items.filter((p) => p.product.toLowerCase().includes(s)) : [...items]
     const { key, dir } = sort
     const m = dir === 'asc' ? 1 : -1
     arr.sort((a, b) => {
@@ -109,13 +132,32 @@ export function ProductTable({
       return (va - vb) * m
     })
     return arr
-  }, [items, sort])
+  }, [items, sort, query])
 
   const toggle = (key: Key) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'product' ? 'asc' : 'desc' }))
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      {searchable && (
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+          <Search className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari produk…"
+            className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-muted-foreground/70"
+          />
+          {query && (
+            <>
+              <span className="whitespace-nowrap text-xs text-muted-foreground">{sorted.length} dari {items.length}</span>
+              <button onClick={() => setQuery('')} aria-label="Hapus pencarian" className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-muted">
+                <X className="h-4 w-4" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div ref={scrollRef} className="overflow-x-auto">
         <table className="w-full min-w-[840px] border-collapse text-sm">
           <thead>
@@ -148,7 +190,7 @@ export function ProductTable({
             {sorted.length === 0 && (
               <tr>
                 <td colSpan={COLS.length} className="px-3 py-10 text-center text-muted-foreground">
-                  Belum ada data di periode ini.
+                  {query ? 'Tidak ada produk yang cocok.' : 'Belum ada data di periode ini.'}
                 </td>
               </tr>
             )}
@@ -186,6 +228,7 @@ export function ProductTable({
                           <ChevronRight className={cn('h-4 w-4 transition-transform', isOpen && 'rotate-90 text-primary')} />
                         </button>
                       )}
+                      {images && <ProductThumb src={images[p.product]} className="h-8 w-8" />}
                       <span className="truncate">{p.product}</span>
                     </p>
                     {warn && (
