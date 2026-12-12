@@ -237,6 +237,14 @@ export async function fetchCampaigns(brand: string) {
   )
 }
 
+export type CampaignStat = { spend: number; gmv: number; orders: number }
+
+/** Spend/GMV/pesanan per campaign dari laporan TikTok (spend mentah, belum pajak) */
+export async function fetchCampaignStats(brand: string, from: string, to: string) {
+  const q = new URLSearchParams({ brand, from, to })
+  return api<{ ok: true; stats: Record<string, CampaignStat>; warning: string | null }>(`/api/campaign/stats?${q.toString()}`)
+}
+
 export async function fetchOptions(brand: string, items: string[] = []) {
   const q = new URLSearchParams({ brand })
   if (items.length) q.set('items', items.slice(0, 50).join(','))

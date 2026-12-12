@@ -154,6 +154,43 @@ export async function listCampaigns(advertiserId: string, maxPages = 3): Promise
   return { rows, error: null }
 }
 
+export type CampaignStat = { spend: number; gmv: number; orders: number }
+
+/**
+ * Metrik per campaign dari laporan GMV Max (atribusi TikTok, tanggal = zona akun = WIB).
+ * Spend = cost mentah TikTok (belum termasuk pajak).
+ */
+export async function campaignStats(advertiserId: string, storeId: string, from: string, to: string): Promise<{ stats: Record<string, CampaignStat>; error: string | null }> {
+  const stats: Record<string, CampaignStat> = {}
+  for (let page = 1; page <= 10; page++) {
+    const r = await ttGet<{ list?: Array<{ dimensions?: Record<string, string>; metrics?: Record<string, string> }>; page_info?: { total_page?: number } }>(
+      '/gmv_max/report/get/',
+      {
+        advertiser_id: advertiserId,
+        store_ids: [storeId],
+        start_date: from,
+        end_date: to,
+        dimensions: ['campaign_id', 'stat_time_day'],
+        metrics: ['cost', 'gross_revenue', 'orders'],
+        page,
+        page_size: 1000,
+      },
+    )
+    if (r.code !== 0) return { stats, error: `Laporan campaign: ${ttMsg(r)}` }
+    for (const x of r.data?.list ?? []) {
+      const id = String(x.dimensions?.campaign_id ?? '')
+      if (!id) continue
+      const m = x.metrics ?? {}
+      const s = (stats[id] ??= { spend: 0, gmv: 0, orders: 0 })
+      s.spend += Number(m.cost) || 0
+      s.gmv += Number(m.gross_revenue) || 0
+      s.orders += Number(m.orders) || 0
+    }
+    if (page >= (r.data?.page_info?.total_page ?? 1)) break
+  }
+  return { stats, error: null }
+}
+
 export async function campaignInfo(advertiserId: string, campaignId: string) {
   return ttGet<Record<string, unknown>>('/campaign/gmv_max/info/', { advertiser_id: advertiserId, campaign_id: campaignId })
 }

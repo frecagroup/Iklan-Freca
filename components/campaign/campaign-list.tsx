@@ -20,6 +20,7 @@ import {
   MAX_IDENTITIES,
   sortIdentities,
   fetchCampaigns,
+  fetchCampaignStats,
   fetchCatalog,
   fetchOptions,
   groupOf,
@@ -30,7 +31,9 @@ import {
   wibLocalToUtc,
   type Campaign,
   type CampaignConfig,
+  type CampaignStat,
 } from '@/lib/tiktok/campaign'
+import { fetchTax } from '@/lib/settings'
 import { CampaignFields, type Schedule } from './campaign-fields'
 
 type Filter = 'aktif' | 'semua'
@@ -68,9 +71,12 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
   const all = useMemo(() => q.data?.campaigns ?? [], [q.data])
   const [openId, setOpenId] = useState<string | null>(null)
 
-  // metrik per campaign = produk di campaign itu pada periode terpilih (angka sama dengan Detail Brand)
+  // metrik kartu = laporan TikTok PER CAMPAIGN (bukan gabungan produk); profit diestimasi dari margin produk
   const { range } = useDashboard()
   const ads = useAdsRows(range, brand)
+  const stats = useQuery(`campaign-stats|${brand}|${range.from}|${range.to}|${ver}`, () => fetchCampaignStats(brand, range.from, range.to), { keepPrevious: true })
+  const tax = useQuery('tax-current', fetchTax, { keepPrevious: true })
+  const taxFactor = 1 + (tax.data?.current.find((x) => x.platform === 'tiktok')?.pct ?? 0) / 100
   const catalog = useQuery(`catalog|${brand}`, () => fetchCatalog(brand), { keepPrevious: true })
   const groupMap = useMemo(() => groupOf(catalog.data ?? []), [catalog.data])
   const images = useMemo(() => imagesByProduct(catalog.data ?? []), [catalog.data])
@@ -263,7 +269,13 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
                   )}
 
                   {/* metrik */}
-                  <CampaignMetrics t={t} loading={ads.loading && !ads.rows} empty={unmapped} />
+                  <CampaignMetrics
+                    stat={stats.data ? (stats.data.stats[c.campaign_id] ?? { spend: 0, gmv: 0, orders: 0 }) : null}
+                    product={t}
+                    taxFactor={taxFactor}
+                    loading={stats.loading && !stats.data}
+                    error={stats.error}
+                  />
                 </div>
 
                 {isOpen && (
@@ -490,30 +502,60 @@ function withZero(items: ProductTotals[], products: string[], brand: string): Pr
   return [...items, ...products.filter((p) => !have.has(p)).map((p) => ({ ...zero, product: p, brand }))]
 }
 
-function CampaignMetrics({ t, loading, empty }: { t: Totals; loading: boolean; empty: boolean }) {
+/**
+ * Metrik satu campaign. Spend/GMV/pesanan = laporan TikTok untuk campaign ini saja.
+ * Profit = estimasi: pesanan campaign × margin per pesanan produk (sebelum iklan) − spend campaign (+pajak).
+ */
+function CampaignMetrics({
+  stat,
+  product,
+  taxFactor,
+  loading,
+  error,
+}: {
+  stat: CampaignStat | null
+  product: Totals
+  taxFactor: number
+  loading: boolean
+  error: string | null
+}) {
+  if (!stat && !loading) {
+    return error ? <p className="mt-3 text-xs text-warning">Metrik campaign belum bisa dimuat: {error}</p> : null
+  }
+  const s = stat ?? { spend: 0, gmv: 0, orders: 0 }
+  const spend = s.spend * taxFactor
+  const marginPerOrder = product.orders > 0 ? (product.profit + product.spend) / product.orders : null
+  const profit = marginPerOrder === null ? (s.orders === 0 ? -spend : null) : s.orders * marginPerOrder - spend
+  const roas = spend > 0 ? s.gmv / spend : null
+  const poas = profit !== null && spend > 0 ? profit / spend : null
+  const npm = profit !== null && s.gmv > 0 ? (profit / s.gmv) * 100 : null
   const items: Array<[string, string, string?]> = [
-    ['GMV', rupiah(t.gmv)],
-    ['Spend', rupiah(t.spend)],
-    ['ROAS', decimal(t.roas)],
-    ['Profit', rupiah(t.profit), t.profit < 0 ? 'text-destructive' : ''],
-    ['POAS', decimal(t.poas), t.poas !== null && t.poas < 0 ? 'text-destructive' : ''],
-    ['NPM', percent(t.npm), t.npm !== null && t.npm < 10 ? 'text-destructive' : ''],
-    ['Pesanan', integer(t.orders)],
-    ['CPR', rupiah(t.cpr)],
+    ['GMV', rupiah(s.gmv)],
+    ['Spend', rupiah(spend)],
+    ['ROAS', decimal(roas)],
+    ['Profit*', profit === null ? '—' : rupiah(profit), profit !== null && profit < 0 ? 'text-destructive' : ''],
+    ['POAS', decimal(poas), poas !== null && poas < 0 ? 'text-destructive' : ''],
+    ['NPM', percent(npm), npm !== null && npm < 10 ? 'text-destructive' : ''],
+    ['Pesanan', integer(s.orders)],
+    ['CPR', s.orders > 0 ? rupiah(spend / s.orders) : '—'],
   ]
-  if (empty) return null
   return (
-    <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4 xl:grid-cols-8">
-      {items.map(([label, value, tone]) => (
-        <div key={label} className="bg-card px-2.5 py-2">
-          <p className="text-[11px] text-muted-foreground">{label}</p>
-          {loading ? (
-            <span className="mt-1 block h-4 w-14 animate-pulse rounded bg-muted" />
-          ) : (
-            <p className={cn('truncate text-sm font-semibold tabular-nums text-foreground', tone)}>{value}</p>
-          )}
-        </div>
-      ))}
+    <div className="mt-3">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4 xl:grid-cols-8">
+        {items.map(([label, value, tone]) => (
+          <div key={label} className="bg-card px-2.5 py-2">
+            <p className="text-[11px] text-muted-foreground">{label}</p>
+            {loading ? (
+              <span className="mt-1 block h-4 w-14 animate-pulse rounded bg-muted" />
+            ) : (
+              <p className={cn('truncate text-sm font-semibold tabular-nums text-foreground', tone)}>{value}</p>
+            )}
+          </div>
+        ))}
+      </div>
+      {!loading && stat && s.spend === 0 && s.orders === 0 && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">Belum ada spend/pesanan tercatat TikTok untuk campaign ini di periode ini.</p>
+      )}
     </div>
   )
 }
