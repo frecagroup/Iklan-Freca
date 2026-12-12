@@ -1,7 +1,7 @@
 ---
 name: iklan-freca
-description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal, token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
-version: 1.4.0
+description: Database Freca Ads Dashboard (ads.frecagroup.id) — migrasi Supabase lokal (termasuk tabel campaign & saldo TikTok), token Shopee Open Platform, dan tarik data order + iklan Shopee per toko ke dashboard. Pakai saat Fahmi minta update database iklan-freca, cek/refresh token Shopee, sync data Shopee, atau pasang jadwal.
+version: 1.5.0
 ---
 
 # iklan-freca — database dashboard iklan + token Shopee
@@ -133,6 +133,24 @@ Cara hitung:
   (< 5 pesanan selesai) → perkiraan 20% (bisa diubah: `SHOPEE_FEE_DEFAULT_PCT=…` di file kredensial).
 - `net_revenue` = GMV × (1 − potongan); **profit** = net_revenue − HPP − spend; **POAS** = profit ÷ spend; **NPM** = profit ÷ GMV × 100;
   `margin_per_order` = profit ÷ order. Baris "(Iklan Shopee lainnya)" profit = −spend.
+
+## Update v1.5 — Campaign TikTok (buat / on-off / aturan otomatis) + Saldo iklan
+
+Migration baru `0004_tiktok_campaign.sql` (idempoten): 7 tabel `ads.tt_*` (akun iklan per brand, katalog produk TikTok,
+aturan otomatis, log aksi, input & estimasi saldo, status eksekutor) — semuanya tertutup untuk web, diakses lewat 12 fungsi RPC
+`ads.tt_*` (aksi ubah hanya untuk `ads.is_creative_editor()`), plus hak akses role `ads_writer` untuk eksekutor di server.
+Token TikTok TIDAK disimpan di database.
+
+1. Timpa skill dengan zip v1.5 di **SEMUA** lokasi skill iklan-freca (`/opt/data/.hermes/skills/iklan-freca` dan salinan
+   `/opt/data/home/.hermes/skills/iklan-freca`). Folder `.venv` dipertahankan.
+2. `migrate` → harus berakhir `HASIL: SEMUA OK` (sekarang **16** baris OK; 3 baru: tabel campaign TikTok, fungsi campaign
+   TikTok, akses eksekutor server `ads_writer`).
+3. Jadwal Shopee yang sudah ada **tidak diubah**. Eksekutor aturan campaign TIDAK dijalankan Hermes — dipasang Claude/Fahmi
+   sebagai cron root di mesin frecagroup (`/root/grokbot-freca/campaign_rules.py`).
+4. Laporan ke Fahmi: hasil langkah 2 **utuh** (16 baris).
+
+Kalau baris `eksekutor server (role ads_writer)…` GAGAL dengan catatan "role ads_writer TIDAK ADA": lapor Fahmi (role itu
+dipakai sync TikTok grokbot — kalau hilang berarti database salah / berubah).
 
 ## Ganti ke Live (setelah Go-Live disetujui Shopee)
 

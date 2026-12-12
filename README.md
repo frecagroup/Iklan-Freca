@@ -17,6 +17,8 @@ Data di Supabase diisi otomatis oleh VPS setiap 5 menit. Web hanya membaca, kecu
 | **Pengaturan** (`/pengaturan`, tab HP "Setting") | Tab **HPP**: HPP berlaku hari ini per SKU (filter brand, cari, sembunyikan nonaktif), Ubah / Tambah SKU dengan tanggal berlaku (tidak boleh mundur), riwayat versi per SKU (hapus versi terjadwal), **Export** `.xlsx` (satu sheet per section, format Master HPP Freca) / `.csv`, **Import** `.xlsx`/`.csv` dengan pratinjau HPP lama vs baru. Tab **Pajak Spend**: persen TikTok & Shopee PPN + riwayat. **Hanya untuk editor** (`ads.is_settings_editor()`): menu tidak tampil untuk user lain dan membuka `/pengaturan` langsung diarahkan ke Ringkasan. |
 
 | **Pengaturan → Shopee** | Hubungkan toko Shopee ke 2 app Shopee Open Platform: **Order & Produk** (Freca Shopee App, Seller In House System) dan **Iklan Shopee** (Freca Shopee Ads, Ads Service). Daftar toko terhubung, status token, masa berlaku, tombol Putuskan. Hanya editor. |
+| **Campaign** (`/campaign`, hanya TikTok Shop) | Per brand: daftar campaign Product GMV Max langsung dari TikTok (aktif / semua, budget, target ROI, jumlah produk, tanda "tanggal lama"), **Buat campaign** dengan isian seperti Seller Center (nama, produk tertentu / semua produk + tanda produk yang sedang dipakai campaign aktif, target ROI & budget harian + rekomendasi TikTok, jadwal, video affiliate, percepat uji video baru, akun TikTok), Ubah budget/ROI, Nyalakan/Matikan, Duplikat. Tab **Aturan otomatis**: aturan harian per jam WIB (pilih hari) — *Buat campaign* (nama boleh `{ddmm}` dll.) atau *Matikan campaign* (nama berisi tanggal sebelum hari ini / semua aktif / berisi teks), mode **Uji coba**, tombol **Matikan semua aturan**, status eksekutor server. Tab **Riwayat**: semua aksi web & aturan. Aksi hanya untuk `ads.is_creative_editor()`. |
+| **Saldo Iklan** (`/saldo`) | Saldo per brand & akun iklan = angka **Remaining** Budget Manager (Ads Manager → Billing → Payment) yang diisi tim saat top-up, dikurangi otomatis dengan spend GMV Max per jam sejak diisi (tiap 15 menit) + perkiraan cukup berapa hari. Akun Selow/Fey milik BC agency sehingga saldo tidak bisa dibaca API. |
 
 - Badge merah untuk produk dengan **NPM < 10%** atau **profit negatif**.
 - "Update terakhir: HH:MM WIB" dari tabel `sync_status`; titik hijau berubah merah bila status bukan `ok` atau data lebih dari 15 menit (3× jadwal sync 5 menit) tidak diperbarui.
@@ -32,6 +34,12 @@ Data di Supabase diisi otomatis oleh VPS setiap 5 menit. Web hanya membaca, kecu
 - Toggle & ubah target CPR hanya untuk `ads.is_creative_editor()` (terpisah dari editor HPP). User lain melihat angka & status saja.
 - Toggle dikirim ke `POST /api/creative/toggle` (server): cek sesi → `ads.is_creative_editor()` → validasi → kampanye ENABLE dari DB → TikTok `campaign/gmv_max/creative/update` → `ads.record_creative_action` (log + preferensi On/Off, juga saat gagal). Token TikTok tidak pernah sampai ke browser.
 - Status di laporan TikTok bisa tertunda ±20 menit; baris menampilkan "Menunggu sync" sampai status & preferensi selaras.
+
+### Campaign TikTok & aturan otomatis
+
+- Aksi web lewat `POST /api/campaign/action` (server, token `TIKTOK_ACCESS_TOKEN` hanya di Vercel): `campaign/gmv_max/create`, `campaign/status/update` (cadangan `campaign/gmv_max/update`), `campaign/gmv_max/update` (budget/ROI). Semua hasil dicatat ke `ads.tt_campaign_log`.
+- Daftar & isian form: `GET /api/campaign/list`, `GET /api/campaign/options` (akun TikTok `gmv_max/identity/get`, `gmv_max/store/shop_ad_usage_check`, rekomendasi `gmv_max/bid/recommend`, katalog produk dari `ads.tt_products`).
+- **Eksekutor aturan** di server-freca (mesin OrbStack `frecagroup`): `/root/grokbot-freca/campaign_rules.py` (sumber: `ops/server/campaign_rules.py`), cron root tiap menit. Aturan jalan sekali per hari dalam 90 menit setelah jamnya; aturan *matikan* didahulukan dari *buat* (satu produk hanya boleh di satu campaign aktif). Tiap 15 menit sync akun iklan per brand (dari config grokbot + `gmv_max/store/list`), katalog produk (TikTok Shop API) dan estimasi saldo. Pasang/perbarui: `bash ops/server/buat_installer.sh` → jalankan hasilnya di mesin frecagroup.
 
 ### Versi HPP & pajak
 

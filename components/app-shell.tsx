@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings, ShoppingBag } from 'lucide-react'
+import { LayoutDashboard, Store, TrendingUp, LogOut, ChevronLeft, ChevronRight, ChevronDown, GitCompare, Settings, ShoppingBag, Megaphone, Wallet } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { BRANDS, brandSlug } from '@/lib/metrics'
 import { ThemeToggle } from './theme'
@@ -19,6 +19,8 @@ const nav = [
   { href: '/tren', label: 'Tren', short: 'Tren', icon: TrendingUp, match: (p: string) => p.startsWith('/tren') },
   { href: '/komparasi', label: 'Komparasi', short: 'Banding', icon: GitCompare, match: (p: string) => p.startsWith('/komparasi') },
   { href: '/shopee', label: 'Shopee', short: 'Shopee', icon: ShoppingBag, match: (p: string) => p.startsWith('/shopee') },
+  { href: '/campaign', label: 'Campaign', short: 'Campaign', icon: Megaphone, match: (p: string) => p.startsWith('/campaign') },
+  { href: '/saldo', label: 'Saldo Iklan', short: 'Saldo', icon: Wallet, match: (p: string) => p.startsWith('/saldo') },
   // editorOnly: hanya tampil bila ads.is_settings_editor() = true
   { href: '/pengaturan', label: 'Pengaturan', short: 'Setting', icon: Settings, match: (p: string) => p.startsWith('/pengaturan'), editorOnly: true },
 ]
@@ -204,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
 
         {/* Tab bawah HP (gaya UserLayout Absensi) */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-border bg-card/95 px-2 pt-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-1 overflow-x-auto border-t border-border bg-card/95 px-2 pt-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] backdrop-blur md:hidden">
           {items.map((n) => {
             const Icon = n.icon
             const active = n.match(pathname)
@@ -213,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={n.href}
                 href={n.href}
                 className={cn(
-                  'flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors',
+                  'flex min-w-[3.75rem] flex-1 flex-shrink-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors',
                   active ? 'bg-primary/12 text-primary' : 'text-muted-foreground hover:text-foreground',
                 )}
               >

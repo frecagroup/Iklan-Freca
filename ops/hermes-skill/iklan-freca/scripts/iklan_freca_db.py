@@ -343,7 +343,26 @@ def cmd_verifikasi(db):
              and column_name in ('net_revenue', 'hpp_total', 'hpp_missing_units', 'sku'))::int        as kolom_profit,
           to_regclass('ads.shopee_order_fee') is not null                                    as order_fee,
           case when to_regclass('ads.shopee_order_fee') is null then false
-               else not has_table_privilege('authenticated', 'ads.shopee_order_fee', 'select') end as order_fee_tertutup
+               else not has_table_privilege('authenticated', 'ads.shopee_order_fee', 'select') end as order_fee_tertutup,
+          (select count(*) from unnest(array['ads.tt_brand_accounts','ads.tt_products','ads.tt_campaign_rules',
+             'ads.tt_campaign_log','ads.tt_saldo_input','ads.tt_saldo_estimate','ads.tt_executor_status']) t(n)
+             where to_regclass(n) is not null
+               and not has_table_privilege('authenticated', n, 'select'))::int                   as tt_tabel,
+          (select count(*) from unnest(array['ads.tt_accounts()','ads.tt_product_list(text)','ads.tt_rule_list()',
+             'ads.tt_log_list(integer,text)','ads.tt_executor_info()',
+             'ads.tt_rule_save(uuid,text,text,text,boolean,boolean,text,smallint[],jsonb)',
+             'ads.tt_rule_set_enabled(uuid,boolean)','ads.tt_rule_delete(uuid)','ads.tt_rule_set_all(boolean)',
+             'ads.tt_log_web_action(text,text,text,text,text,boolean,text,text,jsonb)',
+             'ads.tt_saldo_list()','ads.tt_saldo_set(text,numeric)']) f(n)
+             where to_regprocedure(n) is not null
+               and has_function_privilege('authenticated', n, 'execute')
+               and not has_function_privilege('anon', n, 'execute'))::int                        as tt_rpc,
+          case when not exists (select 1 from pg_roles where rolname = 'ads_writer') then null
+               when to_regclass('ads.tt_campaign_rules') is null then false
+               else has_table_privilege('ads_writer', 'ads.tt_campaign_rules', 'update')
+                    and has_table_privilege('ads_writer', 'ads.tt_campaign_log', 'insert')
+                    and has_table_privilege('ads_writer', 'ads.tt_products', 'insert')
+                    and has_table_privilege('ads_writer', 'ads.tt_saldo_estimate', 'insert') end as tt_writer
     """)[0]
     cek = [
         ("tabel ads.shopee_tokens ada", r["tabel"]),
@@ -359,6 +378,10 @@ def cmd_verifikasi(db):
         ("tabel ads.shopee_shops ada (tertutup untuk web)", r["shops"] and r["shops_tertutup"]),
         ("kolom profit Shopee (net_revenue, hpp_total, hpp_missing_units, sku)", r["kolom_profit"] == 4),
         ("tabel ads.shopee_order_fee ada (tertutup untuk web)", r["order_fee"] and r["order_fee_tertutup"]),
+        ("7 tabel campaign TikTok ada (tertutup untuk web)", r["tt_tabel"] == 7),
+        ("12 fungsi campaign TikTok bisa dipanggil web (bukan anon)", r["tt_rpc"] == 12),
+        ("eksekutor server (role ads_writer) boleh baca/tulis tabel campaign"
+         + (" — role ads_writer TIDAK ADA" if r["tt_writer"] is None else ""), r["tt_writer"] is True),
     ]
     gagal = 0
     for label, ok in cek:
