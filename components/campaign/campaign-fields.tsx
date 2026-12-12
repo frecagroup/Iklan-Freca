@@ -129,6 +129,7 @@ export function CampaignFields({
       identity_id: i.identity_id,
       identity_type: i.identity_type,
       identity_authorized_bc_id: i.identity_authorized_bc_id,
+      identity_authorized_shop_id: i.identity_authorized_shop_id,
       display_name: i.display_name ?? i.user_name,
     }
     set({ identity_list: pickedIds.has(k) ? value.identity_list.filter((x) => identityKey(x) !== k) : [...value.identity_list, ref] })
@@ -283,7 +284,8 @@ export function CampaignFields({
                       key={k}
                       type="button"
                       onClick={() => toggleIdentity(i)}
-                      className={cn('flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm', on ? 'border-primary bg-primary/8' : 'border-border hover:bg-muted/60')}
+                      disabled={blocked && !on}
+                      className={cn('flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-55', on ? 'border-primary bg-primary/8' : 'border-border hover:bg-muted/60')}
                     >
                       <span className={cn('grid h-4 w-4 flex-shrink-0 place-items-center rounded border', on ? 'border-primary bg-primary text-white' : 'border-input')}>
                         {on && <Check className="h-3 w-3" />}

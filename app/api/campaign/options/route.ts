@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
     identity_id: String(i.identity_id),
     identity_type: i.identity_type as Identity['identity_type'],
     identity_authorized_bc_id: (i.identity_authorized_bc_id as string) ?? null,
+    identity_authorized_shop_id: i.identity_authorized_shop_id ? String(i.identity_authorized_shop_id) : null,
     display_name: (i.display_name as string) ?? null,
     user_name: (i.user_name as string) ?? null,
     product_gmv_max_available: i.product_gmv_max_available === true,

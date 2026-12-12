@@ -3,7 +3,13 @@
 import { getSupabase } from '@/lib/supabase/client'
 
 export type IdentityType = 'TT_USER' | 'BC_AUTH_TT' | 'TTS_TT'
-export type IdentityRef = { identity_id: string; identity_type: IdentityType; identity_authorized_bc_id?: string | null; display_name?: string | null }
+export type IdentityRef = {
+  identity_id: string
+  identity_type: IdentityType
+  identity_authorized_bc_id?: string | null
+  identity_authorized_shop_id?: string | null
+  display_name?: string | null
+}
 
 /** Isi form "Buat campaign" (juga config aturan kind=create). */
 export type CampaignConfig = {
@@ -75,6 +81,7 @@ export type Identity = {
   identity_id: string
   identity_type: IdentityType
   identity_authorized_bc_id: string | null
+  identity_authorized_shop_id: string | null
   display_name: string | null
   user_name: string | null
   product_gmv_max_available: boolean
