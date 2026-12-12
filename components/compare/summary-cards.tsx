@@ -26,7 +26,7 @@ export function CompareSummaryCards({ row, labelA, labelB }: { row: CompareRow; 
         const t = trend(m, row.d[m])
         const incomplete = PROFIT_BASED.includes(m) && (row.a_profit_incomplete > 0 || row.b_profit_incomplete > 0)
         return (
-          <div key={m} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3.5 shadow-sm md:p-4">
+          <div key={m} className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card p-3.5 shadow-sm md:p-4">
             <div className="mb-2 flex items-center gap-2">
               <span className="inline-flex rounded-lg bg-primary/10 p-1.5 text-primary">
                 <Icon className="h-4 w-4" />

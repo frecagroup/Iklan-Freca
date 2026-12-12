@@ -10,7 +10,7 @@ import { groupByProduct, sumRows, type AdsRow, type ProductTotals, type Totals }
 import { fetchCprTargets } from '@/lib/creative'
 import { ProductTable, ProductThumb } from '@/components/product-table'
 import { CreativePanel } from '@/components/creative-panel'
-import { decimal, integer, percent, rupiah, tanggal, todayWIB } from '@/lib/format'
+import { decimal, integer, percent, rupiah, jamWIB, tanggal, todayWIB } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { updateTimeLabel } from '@/components/update-status'
 import {
@@ -44,6 +44,15 @@ function statusBadge(c: Campaign) {
 function createdLabel(c: Campaign) {
   const d = utcStr(c.create_time)
   return d ? updateTimeLabel(d, todayWIB()) : '—'
+}
+
+/** Jam mulai/selesai dalam WIB. TikTok menyimpan UTC+0; Seller Center menampilkannya dalam zona lain (mis. Samoa UTC+13). */
+function scheduleLabel(c: Campaign): string | null {
+  const s = utcStr(c.schedule_start_time)
+  if (!s) return null
+  const e = utcStr(c.schedule_end_time)
+  const fmt = (d: Date) => `${tanggal(todayWIB(d), false)} ${jamWIB(d)}`
+  return `Mulai ${fmt(s)}${e ? ` – ${fmt(e)}` : ''} WIB`
 }
 
 export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boolean }) {
@@ -132,7 +141,7 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
             <button
               key={k}
               onClick={() => setFilter(k)}
-              className={cn('rounded-md px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+              className={cn('rounded-md px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted')}
             >
               {l}
             </button>
@@ -163,7 +172,7 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
       {q.loading && !q.data ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-20 animate-pulse rounded-xl border border-border bg-card" />
+            <div key={i} className="h-20 animate-pulse rounded-xl border border-border/70 bg-card" />
           ))}
         </div>
       ) : rows.length === 0 && !q.error ? (
@@ -200,6 +209,7 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
                       </div>
                       <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                         <span>Dibuat {createdLabel(c)}</span>
+                        {scheduleLabel(c) && <span title="Di Seller Center jam ini bisa tampil dalam zona lain (mis. UTC+13), tapi waktunya sama">{scheduleLabel(c)}</span>}
                         {c.detail && (
                           <>
                             <span>Budget {rupiah(c.budget)}/hari</span>

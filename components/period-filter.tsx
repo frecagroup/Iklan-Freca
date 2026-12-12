@@ -13,7 +13,7 @@ export function PeriodFilter() {
   const { preset, setPreset, setCustom, range, today } = useDashboard()
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
+    <div className="rounded-xl border border-border/70 bg-card p-3 shadow-sm md:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map(([k, l]) => (
@@ -21,12 +21,12 @@ export function PeriodFilter() {
               key={k}
               onClick={() => setPreset(k)}
               className={cn(
-                'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-                preset === k ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted text-muted-foreground hover:bg-muted/70',
+                'rounded-full px-3 py-1.5 text-sm sm:px-4 font-medium transition-all',
+                preset === k ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >
               {l}
-              {k === 'today' && preset === k && <span className="ml-1 text-[11px] font-normal opacity-90">(berjalan)</span>}
+              {k === 'today' && preset === k && <span className="ml-1 hidden text-[11px] font-normal opacity-90 sm:inline">(berjalan)</span>}
             </button>
           ))}
         </div>

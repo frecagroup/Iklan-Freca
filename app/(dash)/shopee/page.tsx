@@ -154,12 +154,12 @@ export default function ShopeePage() {
             </button>
           )}
         </div>
-        {data ? <ProductTable key={shop ?? 'all'} items={data.products} showShop={shop === null && data.shops.length > 1} /> : <div className="h-60 animate-pulse rounded-xl border border-border bg-card" />}
+        {data ? <ProductTable key={shop ?? 'all'} items={data.products} showShop={shop === null && data.shops.length > 1} /> : <div className="h-60 animate-pulse rounded-xl border border-border/70 bg-card" />}
       </section>
 
       <section className="space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Harian{shopName ? ` · ${shopName}` : ''}</h3>
-        {data ? <DailyTable days={data.days} today={today} /> : <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />}
+        {data ? <DailyTable days={data.days} today={today} /> : <div className="h-40 animate-pulse rounded-xl border border-border/70 bg-card" />}
       </section>
 
       <p className="flex items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
@@ -327,7 +327,7 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
   const to = Math.min(sorted.length, (cur + 1) * pageSize)
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1100px] border-collapse text-sm">
           <thead>
@@ -454,7 +454,7 @@ function ProductTable({ items, showShop }: { items: ProductRow[]; showShop: bool
 
 function DailyTable({ days, today }: { days: Array<ShopeeTotals & { date: string }>; today: string }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[840px] border-collapse text-sm">
           <thead>

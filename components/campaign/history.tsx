@@ -19,10 +19,10 @@ export function History({ brand }: { brand: string }) {
   const q = useQuery(`camp-log|${brand}`, () => fetchLog(brand, 150), { keepPrevious: true })
   const rows = q.data ?? []
   if (q.error) return <p className="text-sm text-destructive">{q.error}</p>
-  if (q.loading && !q.data) return <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
+  if (q.loading && !q.data) return <div className="h-40 animate-pulse rounded-xl border border-border/70 bg-card" />
   if (!rows.length) return <div className="rounded-xl border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">Belum ada riwayat untuk {brand}.</div>
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
       {rows.map((r) => (
         <div key={r.id} className="flex items-start gap-3 border-b border-border/70 px-3.5 py-2.5 last:border-0">
           {r.dry_run ? (

@@ -19,12 +19,12 @@ export function BrandTabs({
   const items: Array<string | null> = withAll ? [null, ...BRANDS] : [...BRANDS]
   return (
     <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-      <div className="flex w-max gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-sm">
+      <div className="flex w-max gap-1.5 rounded-full border border-border/70 bg-card p-1.5 shadow-sm">
         {items.map((b) => {
           const on = active === b
           const cls = cn(
-            'whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
-            on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted',
+            'whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-medium transition-colors',
+            on ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted',
           )
           const label = b ?? 'Semua'
           return hrefOf && b ? (

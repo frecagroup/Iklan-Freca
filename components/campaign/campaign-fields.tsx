@@ -178,7 +178,7 @@ export function CampaignFields({
               <button
                 type="button"
                 onClick={() => setOnlySelected((v) => !v)}
-                className={cn('whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium', onlySelected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+                className={cn('whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium', onlySelected ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted')}
               >
                 Terpilih {value.item_group_ids.length}
               </button>

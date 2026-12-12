@@ -121,7 +121,7 @@ export function Rules({ brand, canEdit }: { brand: string; canEdit: boolean }) {
       {q.error && <p className="text-sm text-destructive">{q.error}</p>}
 
       {q.loading && !q.data ? (
-        <div className="h-24 animate-pulse rounded-xl border border-border bg-card" />
+        <div className="h-24 animate-pulse rounded-xl border border-border/70 bg-card" />
       ) : rules.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">Belum ada aturan untuk {brand}.</div>
       ) : (
@@ -299,7 +299,7 @@ function RuleEditor({
                 key={l}
                 type="button"
                 onClick={() => toggleDay(i + 1)}
-                className={cn('rounded-lg border px-3 py-1.5 text-xs font-medium', days.includes(i + 1) ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:bg-muted')}
+                className={cn('rounded-lg border px-3 py-1.5 text-xs font-medium', days.includes(i + 1) ? 'border-primary bg-primary text-primary-foreground tactile' : 'border-border text-muted-foreground hover:bg-muted')}
               >
                 {l}
               </button>

@@ -62,6 +62,7 @@ Bahasa: UI, komentar, commit, PR, dan jawaban ke Fahmi dalam **bahasa Indonesia 
   - `unavailable_reason` OCCUPIED tidak berarti eksklusif; di Seller Center akun itu tetap "Tersedia". Semua akun bisa dicentang, maksimal 50.
   - TikTok menolak seluruh create (40002) kalau ada 1 akun bermasalah, tanpa menyebut akun mana. Karena itu: create tanpa akun, lalu `addIdentities` menambahkan akun via `/campaign/gmv_max/update/` dengan bisection, dan akun yang ditolak dilewati.
 - Aturan TikTok: satu produk hanya boleh di satu campaign GMV Max aktif.
+- **Zona waktu:** semua 8 akun iklan (Selow 0073/0074/0075/0095, Fey 0135/0137/0001/0002) = `Asia/Jakarta` (dicek via `/advertiser/info/`, 13 Des 2026) → budget & laporan harian reset 00.00 WIB. `schedule_start_time` di API = **UTC+0**, tanpa field zona; Seller Center menampilkan jadwal campaign buatan API dalam UTC+13 (Samoa/Selandia Baru) — itu hanya tampilan, detiknya sama. Dashboard menampilkan jam mulai dalam WIB.
 - Pola tim: campaign baru tiap hari ±00.00 WIB bernama `produk DDMM`, campaign kemarin dimatikan. Setelan: CUSTOMIZED_PRODUCTS, budget 10 jt, ROI 5, AUTO_SELECTION, affiliate posts ON.
 
 ## Status per 13 Des 2026

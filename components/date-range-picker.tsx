@@ -343,7 +343,7 @@ export function DateRangePicker({
                   onClick={() => choosePreset(k)}
                   className={cn(
                     'whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-sm font-medium transition-colors',
-                    activePreset === k ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    activePreset === k ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     layout.mobile && activePreset !== k && 'bg-muted',
                   )}
                 >
