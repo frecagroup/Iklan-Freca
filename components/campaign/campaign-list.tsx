@@ -132,7 +132,7 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
             <button
               key={k}
               onClick={() => setFilter(k)}
-              className={cn('rounded-md px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+              className={cn('rounded-md px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted')}
             >
               {l}
             </button>
@@ -163,7 +163,7 @@ export function CampaignList({ brand, canEdit }: { brand: string; canEdit: boole
       {q.loading && !q.data ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-20 animate-pulse rounded-xl border border-border bg-card" />
+            <div key={i} className="h-20 animate-pulse rounded-xl border border-border/70 bg-card" />
           ))}
         </div>
       ) : rows.length === 0 && !q.error ? (

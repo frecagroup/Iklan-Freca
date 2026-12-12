@@ -77,7 +77,7 @@ export default function BrandPage() {
       {data ? (
         <ProductTable items={data.items} summary={data.summary} renderDetail={renderDetail} images={images} searchable />
       ) : (
-        <div className="h-72 animate-pulse rounded-xl border border-border bg-card" />
+        <div className="h-72 animate-pulse rounded-xl border border-border/70 bg-card" />
       )}
       <p className="text-xs text-muted-foreground">
         Ketuk baris produk untuk melihat video GMV Max. Ketuk judul kolom untuk mengurutkan. Geser tabel ke samping di HP.

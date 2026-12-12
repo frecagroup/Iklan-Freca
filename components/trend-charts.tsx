@@ -189,7 +189,7 @@ export function DailyTable({ data }: { data: DayPoint[] }) {
         <Table2 className="h-4 w-4" /> {open ? 'Sembunyikan tabel harian' : 'Lihat tabel harian'}
       </button>
       {open && (
-        <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div className="mt-3 overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <thead>

@@ -81,6 +81,16 @@ export function tanggal(iso: string, withYear = true): string {
   return `${d} ${BULAN[m - 1]}${withYear ? ` ${y}` : ''}`
 }
 
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+const BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+
+/** Minggu, 13 Desember 2026 */
+export function tanggalPanjang(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
+  return `${hari}, ${d} ${BULAN_PANJANG[m - 1]} ${y}`
+}
+
 /** HH:MM (WIB) dari timestamptz */
 export function jamWIB(ts: string | Date): string {
   const d = typeof ts === 'string' ? new Date(ts) : ts

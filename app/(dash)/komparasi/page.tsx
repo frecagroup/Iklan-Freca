@@ -255,7 +255,7 @@ function KomparasiInner() {
           ) : cmp.data ? null : (
             <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
               {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="h-32 animate-pulse rounded-xl border border-border bg-card" />
+                <div key={i} className="h-32 animate-pulse rounded-xl border border-border/70 bg-card" />
               ))}
             </div>
           )}
@@ -288,7 +288,7 @@ function KomparasiInner() {
                     }
                   />
                 ) : (
-                  <div className="h-56 animate-pulse rounded-xl border border-border bg-card" />
+                  <div className="h-56 animate-pulse rounded-xl border border-border/70 bg-card" />
                 )}
               </section>
             )
@@ -308,7 +308,7 @@ function KomparasiInner() {
           {cmp.data ? (
             <CompareTable rows={cmp.data} labelA={labelA} labelB={labelB} level={level} />
           ) : (
-            <div className="h-72 animate-pulse rounded-xl border border-border bg-card" />
+            <div className="h-72 animate-pulse rounded-xl border border-border/70 bg-card" />
           )}
           <p className="text-xs text-muted-foreground">
             Δ = B − A. Hijau = membaik, merah = memburuk (Spend & CPR naik dihitung memburuk). NPM selisih dalam poin persen.
@@ -323,7 +323,7 @@ function KomparasiInner() {
 
 export default function KomparasiPage() {
   return (
-    <Suspense fallback={<div className="h-72 animate-pulse rounded-xl border border-border bg-card" />}>
+    <Suspense fallback={<div className="h-72 animate-pulse rounded-xl border border-border/70 bg-card" />}>
       <KomparasiInner />
     </Suspense>
   )

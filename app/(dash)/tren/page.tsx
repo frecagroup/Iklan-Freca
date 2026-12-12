@@ -69,8 +69,8 @@ export default function TrenPage() {
         </>
       ) : (
         <>
-          <div className="h-80 animate-pulse rounded-xl border border-border bg-card md:h-96" />
-          <div className="h-64 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-80 animate-pulse rounded-xl border border-border/70 bg-card md:h-96" />
+          <div className="h-64 animate-pulse rounded-xl border border-border/70 bg-card" />
         </>
       )}
       <ProfitNote />

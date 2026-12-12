@@ -226,7 +226,7 @@ export function CreativePanel({
   const anyWaiting = rows.some(waitingSync)
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" onClick={(e) => e.stopPropagation()}>
+    <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm" onClick={(e) => e.stopPropagation()}>
       {/* ---------- header ---------- */}
       <div className="flex flex-col gap-2 border-b border-border px-3 py-2.5 lg:flex-row lg:items-center">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -252,7 +252,7 @@ export function CreativePanel({
             }}
             className={cn(
               'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-              filter === k ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted text-muted-foreground hover:bg-muted/70',
+              filter === k ? 'bg-primary text-primary-foreground tactile' : 'bg-muted text-muted-foreground hover:bg-muted/70',
             )}
           >
             {l}

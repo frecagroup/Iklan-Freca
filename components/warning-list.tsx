@@ -16,7 +16,7 @@ export function WarningList({ items }: { items: ProductTotals[] }) {
   return (
     <Card className="border-destructive/30 p-4 md:p-5">
       <div className="mb-3 flex items-center gap-2">
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-destructive/12 text-destructive">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-rose-400 to-red-600 text-white shadow-red-500/40 emboss">
           <AlertTriangle className="h-4 w-4" />
         </span>
         <div>

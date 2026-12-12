@@ -26,7 +26,7 @@ export function Button({
   const base =
     'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0'
   const variants: Record<string, string> = {
-    primary: 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm',
+    primary: 'bg-primary text-primary-foreground hover:bg-primary/90 tactile',
     outline: 'border border-input bg-background hover:bg-muted',
     ghost: 'hover:bg-muted',
     destructive: 'bg-destructive text-white hover:bg-destructive/90 shadow-sm',
@@ -51,7 +51,7 @@ export function Button({
 
 export function Card({ className = '', children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn('rounded-xl border border-border bg-card shadow-sm', className)}>{children}</div>
+    <div className={cn('rounded-xl border border-border/70 bg-card shadow-sm', className)}>{children}</div>
   )
 }
 

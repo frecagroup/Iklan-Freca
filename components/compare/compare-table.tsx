@@ -127,7 +127,7 @@ export function CompareTable({
   return (
     <>
       {/* -------- Desktop: tabel side-by-side A | B | Δ | % -------- */}
-      <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-sm md:block">
+      <div className="hidden overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm md:block">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-xs">
             <thead>
@@ -228,7 +228,7 @@ export function CompareTable({
         </label>
 
         {body.length === 0 && (
-          <p className="rounded-xl border border-border bg-card px-3 py-8 text-center text-sm text-muted-foreground">Tidak ada data di kedua periode.</p>
+          <p className="rounded-xl border border-border/70 bg-card px-3 py-8 text-center text-sm text-muted-foreground">Tidak ada data di kedua periode.</p>
         )}
         {[...body, ...(summary ? [summary] : [])].map((r, i) => {
           const isSum = r.row_type === 'summary'

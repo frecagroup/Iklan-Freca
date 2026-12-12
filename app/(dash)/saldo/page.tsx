@@ -51,7 +51,7 @@ export default function SaldoPage() {
       {q.loading && !q.data ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-44 animate-pulse rounded-xl border border-border bg-card" />
+            <div key={i} className="h-44 animate-pulse rounded-xl border border-border/70 bg-card" />
           ))}
         </div>
       ) : rows.length === 0 ? (

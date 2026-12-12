@@ -55,9 +55,9 @@ export default function PengaturanPage() {
     // belum diketahui / sedang dialihkan: jangan tampilkan isi HPP & Pajak
     return (
       <div className="space-y-4" aria-busy="true">
-        <div className="h-12 w-60 animate-pulse rounded-xl border border-border bg-card" />
+        <div className="h-12 w-60 animate-pulse rounded-xl border border-border/70 bg-card" />
         <div className="h-12 animate-pulse rounded-lg border border-border bg-card" />
-        <div className="h-72 animate-pulse rounded-xl border border-border bg-card" />
+        <div className="h-72 animate-pulse rounded-xl border border-border/70 bg-card" />
       </div>
     )
   }

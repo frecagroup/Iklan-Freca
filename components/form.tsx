@@ -148,14 +148,14 @@ export function PillTabs<T extends string>({
   items: Array<[T, ReactNode]>
 }) {
   return (
-    <div className="inline-flex gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-sm">
+    <div className="inline-flex gap-1.5 rounded-xl border border-border/70 bg-card p-1.5 shadow-sm">
       {items.map(([k, label]) => (
         <button
           key={k}
           onClick={() => onChange(k)}
           className={cn(
             'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
-            value === k ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted',
+            value === k ? 'bg-primary text-primary-foreground tactile' : 'text-muted-foreground hover:bg-muted',
           )}
         >
           {label}
