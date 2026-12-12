@@ -227,9 +227,9 @@ export function buildCreateBody(acc: Account, cfg: CampaignConfig, name: string,
   const ids = (cfg.identity_list ?? []).map((i: IdentityRef) => {
     const o: Record<string, string> = { identity_id: String(i.identity_id), identity_type: i.identity_type }
     if (i.identity_authorized_bc_id) o.identity_authorized_bc_id = String(i.identity_authorized_bc_id)
-    // akun BC wajib menyebut toko tempat akun itu diotorisasi (TikTok 40002);
-    // akun resmi toko (TTS_TT) cukup store_id, sama seperti campaign buatan Seller Center
-    if (i.identity_type === 'BC_AUTH_TT') o.identity_authorized_shop_id = String(i.identity_authorized_shop_id || acc.store_id)
+    // persis seperti /gmv_max/identity/get/: ID toko hanya untuk akun yang dititipkan lewat toko.
+    // Jangan ditebak — akun BC milik BC toko sendiri ditolak ("lack of ad delivery permissions") kalau diberi ID toko.
+    if (i.identity_authorized_shop_id) o.identity_authorized_shop_id = String(i.identity_authorized_shop_id)
     if (i.identity_type === 'TTS_TT' && acc.store_id) o.store_id = acc.store_id
     return o
   })

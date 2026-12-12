@@ -8,7 +8,7 @@ import { RupiahInput } from '@/components/form'
 import { selectClass } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { decimal, rupiah } from '@/lib/format'
-import type { CampaignConfig, Identity, IdentityRef, Options } from '@/lib/tiktok/campaign'
+import { identityUsable, type CampaignConfig, type Identity, type IdentityRef, type Options } from '@/lib/tiktok/campaign'
 
 export type Schedule = { mode: 'now' | 'custom'; start: string; end: string } // datetime-local WIB
 
@@ -121,7 +121,10 @@ export function CampaignFields({
   const toggleProduct = (id: string) =>
     set({ item_group_ids: selected.has(id) ? value.item_group_ids.filter((x) => x !== id) : [...value.item_group_ids, id] })
 
-  const identities: Identity[] = options?.identities ?? []
+  // urutan: dipakai tim → bisa dipilih → tidak tersedia
+  const identities: Identity[] = [...(options?.identities ?? [])].sort(
+    (a, b) => Number(!!b.used_by && identityUsable(b)) - Number(!!a.used_by && identityUsable(a)) || Number(identityUsable(b)) - Number(identityUsable(a)),
+  )
   const pickedIds = new Set(value.identity_list.map(identityKey))
   const toggleIdentity = (i: Identity) => {
     const k = identityKey(i)
@@ -278,7 +281,7 @@ export function CampaignFields({
                 {identities.map((i) => {
                   const k = identityKey(i)
                   const on = pickedIds.has(k)
-                  const blocked = !i.product_gmv_max_available
+                  const blocked = !identityUsable(i)
                   return (
                     <button
                       key={k}
@@ -300,7 +303,7 @@ export function CampaignFields({
                           dipakai tim
                         </span>
                       )}
-                      {blocked && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">{i.unavailable_reason === 'OCCUPIED' ? 'dipakai' : 'tidak tersedia'}</span>}
+                      {blocked && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">{i.unavailable_reason === 'OCCUPIED' ? 'dipakai iklan lain' : i.unavailable_reason === 'UNAUTHORIZED' ? 'belum diizinkan' : 'tidak tersedia'}</span>}
                     </button>
                   )
                 })}

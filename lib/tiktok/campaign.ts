@@ -90,6 +90,9 @@ export type Identity = {
   used_by: string | null
 }
 
+/** akun bisa dipilih: TikTok bilang tersedia dan tidak ada alasan penolakan (OCCUPIED/UNAUTHORIZED/…) */
+export const identityUsable = (i: Identity) => i.product_gmv_max_available && !i.unavailable_reason
+
 export type Product = {
   item_group_id: string
   title: string | null

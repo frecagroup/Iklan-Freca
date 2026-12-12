@@ -16,6 +16,7 @@ import { updateTimeLabel } from '@/components/update-status'
 import {
   campaignAction,
   emptyConfig,
+  identityUsable,
   fetchCampaigns,
   fetchCatalog,
   fetchOptions,
@@ -339,7 +340,7 @@ function CreateModal({ brand, initial, onClose, onDone }: { brand: string; initi
   // default akun TikTok = akun yang dipakai campaign tim (terbukti punya izin); akun lain dipilih manual
   if (!identityDefaulted && opt.data && cfg.identity_list.length === 0) {
     setIdentityDefaulted(true)
-    const avail = opt.data.identities.filter((i) => i.product_gmv_max_available && i.used_by)
+    const avail = opt.data.identities.filter((i) => identityUsable(i) && i.used_by)
     if (avail.length) {
       setCfg({
         ...cfg,

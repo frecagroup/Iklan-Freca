@@ -169,8 +169,8 @@ def build_create_body(acc, cfg, name, req_id):
         item = {'identity_id': str(i['identity_id']), 'identity_type': i['identity_type']}
         if i.get('identity_authorized_bc_id'):
             item['identity_authorized_bc_id'] = str(i['identity_authorized_bc_id'])
-        if i['identity_type'] == 'BC_AUTH_TT':
-            item['identity_authorized_shop_id'] = str(i.get('identity_authorized_shop_id') or acc['store_id'])
+        if i.get('identity_authorized_shop_id'):   # hanya kalau TikTok mencantumkannya — jangan ditebak
+            item['identity_authorized_shop_id'] = str(i['identity_authorized_shop_id'])
         if i['identity_type'] == 'TTS_TT':
             item['store_id'] = acc['store_id']
         ids.append(item)
